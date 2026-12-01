@@ -1,0 +1,25 @@
+{
+  "name": "demo-site-vitrine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site vitrine de Furious Ducks, deuxieme des trois formes de projet que le workflow doit servir",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate:html": "html-validate \"src/**/*.html\"",
+    "validate:links": "linkinator ./dist --recurse --silent --skip \"^https://furious-ducks\\.fr\"",
+    "budget": "node scripts/budget.mjs"
+  },
+  "devDependencies": {
+    "browserslist": "4.29.6",
+    "html-minifier-terser": "7.2.0",
+    "html-validate": "11.24.0",
+    "lightningcss": "1.33.0",
+    "linkinator": "8.1.0",
+    "sharp": "0.35.6",
+    "terser": "5.51.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,589 @@
+/*
+ * Furious Ducks, brochure site.
+ *
+ * One stylesheet, no framework. On a three-page site a framework costs more bytes than the
+ * site itself, and asset weight is what the pipeline of this project is built to control.
+ *
+ * System fonts only, so there is no web font to download and no layout shift while it
+ * arrives. The stack below resolves to the native interface typeface of each platform.
+ */
+
+:root {
+  --encre: #11161d;
+  --encre-douce: #4a5564;
+  --papier: #ffffff;
+  --papier-casse: #f5f6f8;
+  --nuit: #141c27;
+  --accent: #c2410c;
+  --accent-clair: #fff1ea;
+  --filet: #e3e6ea;
+
+  --rayon: 10px;
+  --mesure: 68ch;
+  --largeur: 1140px;
+
+  --police: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Smooth anchors, but never for someone who asked the system to reduce motion. */
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: var(--police);
+  font-size: 17px;
+  line-height: 1.65;
+  color: var(--encre);
+  background: var(--papier);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  margin: 0 0 0.5em;
+  font-weight: 650;
+}
+
+h1 {
+  font-size: clamp(2rem, 4.4vw, 3.1rem);
+}
+
+h2 {
+  font-size: clamp(1.5rem, 2.6vw, 2.05rem);
+}
+
+h3 {
+  font-size: 1.12rem;
+}
+
+p {
+  margin: 0 0 1em;
+  max-width: var(--mesure);
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/*
+ * Focus ring, kept visible.
+ *
+ * The default outline is often removed for looking untidy, and that single line makes a
+ * site unusable with a keyboard. It is redrawn here rather than suppressed, and it is one
+ * of the things the accessibility assertion in the pipeline would catch.
+ */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+img,
+picture {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Skip link: off screen until focused, which is what makes it useful rather than decorative. */
+.saut {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--nuit);
+  color: #fff;
+  padding: 0.7rem 1.1rem;
+  z-index: 10;
+}
+
+.saut:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+}
+
+/* ------------------------------------------------------------------- header */
+
+.entete {
+  border-bottom: 1px solid var(--filet);
+  position: sticky;
+  top: 0;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(160%) blur(8px);
+  z-index: 5;
+}
+
+.nav {
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 0.85rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.nav-liens {
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+}
+
+.nav-liens a {
+  color: var(--encre-douce);
+  text-decoration: none;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.nav-liens a:hover {
+  color: var(--encre);
+}
+
+.nav-liens .bouton-petit {
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------- buttons */
+
+.bouton {
+  display: inline-block;
+  background: var(--accent);
+  color: #fff;
+  padding: 0.75rem 1.4rem;
+  border: 0;
+  border-radius: var(--rayon);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bouton:hover {
+  background: #a5330a;
+}
+
+.bouton-petit {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.92rem;
+}
+
+.lien-sobre {
+  color: var(--encre-douce);
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------------- hero */
+
+.hero {
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 4rem 1.25rem 3rem;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 3rem;
+  align-items: center;
+}
+
+.surtitre {
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 0.9rem;
+}
+
+.chapeau {
+  font-size: 1.14rem;
+  color: var(--encre-douce);
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin-top: 1.6rem;
+}
+
+.hero-image img {
+  border-radius: 14px;
+  box-shadow: 0 18px 40px -22px rgba(17, 22, 29, 0.45);
+}
+
+/* ------------------------------------------------------------------- sections */
+
+.section {
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 3.5rem 1.25rem;
+}
+
+.section-chapeau {
+  color: var(--encre-douce);
+  font-size: 1.06rem;
+  margin-bottom: 2rem;
+}
+
+.section-sombre {
+  max-width: none;
+  background: var(--nuit);
+  color: #e8ecf2;
+}
+
+.section-sombre h2,
+.section-sombre h3 {
+  color: #fff;
+}
+
+.section-sombre .section-chapeau {
+  color: #a9b4c2;
+}
+
+.section-sombre > * {
+  max-width: var(--largeur);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.cartes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  gap: 1.5rem;
+}
+
+.carte {
+  background: var(--papier-casse);
+  border: 1px solid var(--filet);
+  border-radius: var(--rayon);
+  padding: 1.6rem;
+}
+
+.carte p {
+  margin-bottom: 0;
+  color: var(--encre-douce);
+  font-size: 0.97rem;
+}
+
+.etapes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 2rem;
+  counter-reset: etape;
+}
+
+.etapes li {
+  border-top: 2px solid var(--accent);
+  padding-top: 1.1rem;
+}
+
+.etape-num {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--accent);
+  margin-bottom: 0.5rem;
+}
+
+.etapes p {
+  color: #a9b4c2;
+  font-size: 0.95rem;
+  margin-bottom: 0;
+}
+
+.chiffres {
+  display: flex;
+  gap: 3.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 2.5rem;
+}
+
+.chiffre {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chiffre strong {
+  font-size: 2.6rem;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.chiffre span {
+  color: var(--encre-douce);
+  font-size: 0.93rem;
+  margin-top: 0.3rem;
+}
+
+.citation {
+  margin: 0;
+  background: var(--accent-clair);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--rayon) var(--rayon) 0;
+  padding: 1.6rem 1.8rem;
+}
+
+.citation p {
+  font-size: 1.1rem;
+  margin-bottom: 0.7rem;
+}
+
+.citation footer {
+  color: var(--encre-douce);
+  font-size: 0.9rem;
+}
+
+/* ------------------------------------------------------------------- forms */
+
+.page-etroite {
+  max-width: 740px;
+  margin: 0 auto;
+  padding: 3.5rem 1.25rem;
+}
+
+.page-etroite h2 {
+  margin-top: 2.2rem;
+}
+
+.formulaire {
+  margin-top: 2.2rem;
+  display: grid;
+  gap: 1.4rem;
+}
+
+.champ {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.champ label {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.champ input,
+.champ select,
+.champ textarea {
+  font: inherit;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #c8cdd5;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  width: 100%;
+}
+
+.champ textarea {
+  resize: vertical;
+}
+
+.champ input:focus,
+.champ select:focus,
+.champ textarea:focus {
+  border-color: var(--accent);
+}
+
+/* Invalid only after the field has been touched, never while it is still being typed in. */
+.champ input[aria-invalid='true'],
+.champ textarea[aria-invalid='true'] {
+  border-color: #b91c1c;
+}
+
+.aide {
+  color: var(--encre-douce);
+  font-size: 0.87rem;
+  margin: 0;
+}
+
+.champ-case {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.7rem;
+}
+
+.champ-case input {
+  width: auto;
+  margin-top: 0.35rem;
+}
+
+.champ-case label {
+  font-weight: 400;
+  font-size: 0.93rem;
+  color: var(--encre-douce);
+}
+
+.formulaire-actions {
+  margin: 0;
+}
+
+.statut {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.statut[data-etat='erreur'] {
+  color: #b91c1c;
+}
+
+.statut[data-etat='succes'] {
+  color: #15803d;
+}
+
+.repli {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--filet);
+  color: var(--encre-douce);
+  font-size: 0.92rem;
+}
+
+/* ------------------------------------------------------------------- footer */
+
+.pied {
+  background: var(--papier-casse);
+  border-top: 1px solid var(--filet);
+  padding: 3rem 1.25rem 1.5rem;
+}
+
+.pied-grille {
+  max-width: var(--largeur);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 2.5rem;
+}
+
+.pied-titre {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--encre-douce);
+  margin-bottom: 0.8rem;
+}
+
+.pied ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.95rem;
+}
+
+.pied-adresse {
+  color: var(--encre-douce);
+  font-size: 0.93rem;
+  margin-top: 1rem;
+}
+
+.pied-legal {
+  max-width: var(--largeur);
+  margin: 2.5rem auto 0;
+  padding-top: 1.3rem;
+  border-top: 1px solid var(--filet);
+  color: var(--encre-douce);
+  font-size: 0.85rem;
+}
+
+/* ------------------------------------------------------------------- narrow screens */
+
+@media (max-width: 860px) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding-top: 2.5rem;
+    gap: 2rem;
+  }
+
+  .hero-image {
+    order: -1;
+  }
+
+  .pied-grille {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+
+  .chiffres {
+    gap: 2rem;
+  }
+}
+
+/* The agency's own machines are not the only ones reading this. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --encre: #e9edf3;
+    --encre-douce: #9fabba;
+    --papier: #0f141b;
+    --papier-casse: #151c25;
+    --filet: #26303c;
+    --accent: #fb8a4c;
+    --accent-clair: #231812;
+  }
+
+  .entete {
+    background: rgba(15, 20, 27, 0.92);
+  }
+
+  .champ input,
+  .champ select,
+  .champ textarea {
+    background: #0f141b;
+    border-color: #2c3744;
+  }
+
+  .hero-image img {
+    box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.8);
+  }
+}
+
+@media print {
+  .entete,
+  .saut,
+  .hero-actions,
+  .pied nav {
+    display: none;
+  }
+
+  body {
+    font-size: 11pt;
+    color: #000;
+    background: #fff;
+  }
+}

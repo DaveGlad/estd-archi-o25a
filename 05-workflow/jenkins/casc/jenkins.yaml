@@ -86,6 +86,32 @@ jenkins:
                 # secret and the till API keys. Read-only: a pipeline deploys, it does
                 # not rewrite the environment it deploys into.
                 - "type=bind,source=/etc/theetiptop/env,destination=/etc/theetiptop/env,readonly"
+              # NO `network:` here, and that is a decision rather than an omission.
+              #
+              # Attaching the agent to `furious-ducks-workflow_workflow` looks obviously
+              # right: it would let the agent resolve `gitea` and `registry` by service
+              # name, exactly as the controller does. It was tried, and it broke the
+              # client's pipeline within one build: that network is declared
+              # `internal: true`, deliberately, so a container on it has no route out.
+              # The agent could suddenly reach Gitea and no longer reach github.com,
+              # where the client project lives, and the build died on
+              # "Could not resolve host: github.com".
+              #
+              # The alternative was a second network with egress, which would hand every
+              # build agent a route out of an isolation boundary the architecture sets on
+              # purpose. Not worth it to save a hostname: the demonstration repositories
+              # are cloned through the public address instead, and the one line below is
+              # what makes that address reachable from here.
+              #
+              # `host-gateway` maps the single host's own name to the bridge gateway.
+              # Without it the agent resolves `srv1581779.hstgr.cloud` to the machine's
+              # PUBLIC address and fails to connect to it in two milliseconds: a container
+              # reaching its own host by its public address needs hairpin NAT, which this
+              # provider's network does not do. With it, the request goes straight to the
+              # port Traefik publishes on the host, Traefik routes on the Host header as
+              # usual, and the certificate still matches because the name is unchanged.
+              extraHosts:
+                - "${WORKFLOW_DOMAIN}:host-gateway"
             remoteFs: "/home/jenkins/agent"
             connector:
               attach:
@@ -109,6 +135,20 @@ credentials:
               password: "${REGISTRY_PASSWORD}"
               description: "Registry d'images auto-hébergé"
 
+          # Gitea, for the two demonstration repositories, which are private.
+          #
+          # A dedicated service account carrying a READ-ONLY token, not the administrator.
+          # Jenkins clones; it has no reason to be able to push, to delete a branch or to
+          # create a repository. The day this controller is compromised, the blast radius
+          # is "someone can read two demonstration projects" rather than "someone owns the
+          # agency's source".
+          - usernamePassword:
+              scope: GLOBAL
+              id: gitea-credentials
+              username: "${GITEA_CI_USER}"
+              password: "${GITEA_CI_TOKEN}"
+              description: "Gitea, compte de service en lecture seule"
+
 security:
   queueItemAuthenticator:
     authenticators:
@@ -117,7 +157,13 @@ security:
 
 unclassified:
   location:
-    url: "https://ci.${WORKFLOW_DOMAIN}/"
+    # The PATH, not a subdomain. Traefik routes this controller on
+    # `Host(single-host) && PathPrefix(/ci)`, and `ci.<domaine>` resolves nowhere. Every
+    # notification link pointed at a dead host, and the Jenkins CLI refused its own
+    # requests with "Unexpected request origin (check your reverse proxy settings)",
+    # because the origin it derives from this value did not match the one it was reached
+    # on. One wrong line, two symptoms that look unrelated.
+    url: "https://${WORKFLOW_DOMAIN}/ci/"
     # Build notifications link back here. An absolute URL that is wrong sends everyone to a
     # dead page from every failure email.
     adminAddress: "ci@${WORKFLOW_DOMAIN}"
@@ -164,30 +210,54 @@ jobs:
         }
       }
 
+  # The two demonstration repositories, hosted on the agency's own Gitea.
+  #
+  # Reached at `https://<domaine>/git/...`, the public address, and not at `gitea:3000`.
+  # The internal name would be shorter and needs no certificate, and it is what this file
+  # asked for first; it cannot work, because the build agents are not on the workflow
+  # network, which is `internal: true` by design. See the cloud template above.
+  #
+  # Note the PATH. Gitea is served under `/git` on the single host, not on a `git.`
+  # subdomain. The original remote named a host that has never existed, and the two jobs
+  # then indexed zero branches without ever reporting an error, because a source that
+  # finds nothing looks exactly like a repository with no branches.
+  #
+  # And the substitution is written `${WORKFLOW_DOMAIN}`, never `${System.getenv(…)}`.
+  # Configuration as Code expands `${…}` BEFORE the Job DSL script is compiled, so it
+  # replaced the whole `System.getenv` call with an empty string and produced
+  # `https://git./furious-ducks/…`. The Groovy was not wrong; it was never executed.
   - script: >
       multibranchPipelineJob('demo-site-vitrine') {
+        description('Site vitrine HTML et CSS. Deuxieme des trois formes de projet, exigence 7.')
         branchSources {
           git {
             id('demo-site-vitrine')
-            remote("https://git.${System.getenv('WORKFLOW_DOMAIN')}/furious-ducks/demo-site-vitrine.git")
+            remote('https://${WORKFLOW_DOMAIN}/git/furious-ducks/demo-site-vitrine.git')
             credentialsId('gitea-credentials')
           }
         }
         factory {
           workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
         }
       }
 
   - script: >
       multibranchPipelineJob('demo-app-mobile') {
+        description('Application mobile hybride. Troisieme des trois formes de projet, exigence 7.')
         branchSources {
           git {
             id('demo-app-mobile')
-            remote("https://git.${System.getenv('WORKFLOW_DOMAIN')}/furious-ducks/demo-app-mobile.git")
+            remote('https://${WORKFLOW_DOMAIN}/git/furious-ducks/demo-app-mobile.git')
             credentialsId('gitea-credentials')
           }
         }
         factory {
           workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
         }
       }

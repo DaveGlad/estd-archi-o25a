@@ -1,0 +1,459 @@
+// Pipeline of `demo-app-mobile`, the Thé Tip Top companion application.
+//
+// Third of the three project shapes requirement n° 7 names: "Application Mobile Hybride /
+// Java / Swift". It is the shape that breaks the comfortable assumptions of the other two,
+// and saying so is more useful at the oral than pretending it fits.
+//
+// What is genuinely different here:
+//
+//   1. The artefact is NOT a Docker image. An .aab and an .ipa are files that go to a
+//      store, so "stocker les images" (req. 4c) becomes "archive and version the signed
+//      binaries", and the registry plays no part.
+//
+//   2. There is no "deploy to dev". An application is INSTALLED, not deployed. The
+//      equivalent is a distribution channel: an over-the-air update for the JavaScript
+//      bundle, a test track for the native build.
+//
+//   3. iOS cannot be built in a Linux container. Apple's toolchain requires macOS, which
+//      Docker on Linux cannot provide.
+//
+// ---------------------------------------------------------------------------------------
+// WHAT THIS PIPELINE DOES NOT DO, AND WHY IT SAYS SO
+//
+// The native stages need things the agency does not have on this infrastructure today: an
+// Android signing keystore, an Expo account, a Google Play service account, a macOS
+// machine, and a KVM-capable host for the emulator. A VPS provides none of them.
+//
+// Each of those stages is written out in full and guarded by a check for what it needs.
+// When the credential or the agent is missing, the stage reports UNSTABLE with a sentence
+// naming exactly what is absent, and the build goes yellow.
+//
+// It would have been easy to delete them, or to replace them with an `echo` that always
+// passes. Both would produce a green pipeline that proves nothing: the first hides the
+// requirement, the second lies about it. Yellow is the honest colour for "this is the real
+// stage, and here is the one thing it is waiting for", and the day a keystore is added to
+// Jenkins the stage runs without a line changing.
+// ---------------------------------------------------------------------------------------
+
+pipeline {
+  agent { label 'docker' }
+
+  options {
+    timestamps()
+    // Native builds are slow. This ceiling is for a hung build, not a slow one.
+    timeout(time: 90, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '20'))
+  }
+
+  environment {
+    // Artefacts live here, versioned by commit, because there is no registry for them.
+    ARTIFACT_STORE = '/srv/artifacts/demo-app-mobile'
+    TAG            = "${env.GIT_COMMIT ?: 'b' + env.BUILD_NUMBER}".take(12)
+  }
+
+  stages {
+
+    stage('Install') {
+      agent {
+        docker {
+          image 'node:24-bookworm-slim'
+          args '-v npm-cache:/root/.npm'
+          reuseNode true
+        }
+      }
+      steps {
+        sh 'npm ci --no-audit --no-fund'
+      }
+    }
+
+    // No `agent` on this stage: Declarative refuses one on a stage that contains parallel
+    // stages, and that is the exact mistake that made build 2 of the client project fail
+    // before a single step ran. Each nested stage carries its own.
+    stage('Quality gates') {
+      parallel {
+
+        stage('Types') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            sh 'npm run types'
+          }
+        }
+
+        stage('Lint') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            // Type aware rules, which is what makes this worth a stage: a floating promise
+            // in the offline queue means a code that was never sent and a screen that says
+            // it was, and no amount of syntactic linting would see it.
+            sh 'npm run lint'
+          }
+        }
+
+        stage('Unit tests') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            // Requirement 4f, unit half. Business logic only: the check character, the
+            // prize table and the offline queue's state machine. Rendering is deliberately
+            // absent, because a mocked React Native renderer proves nothing about either
+            // platform, and the coverage threshold is set on the domain alone so the
+            // exclusion cannot be used to inflate the figure.
+            sh 'npm run test:ci'
+          }
+        }
+
+        stage('Secret scan') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            // Requirement n° 4d, applied to the shape where it bites hardest. A signing
+            // keystore or a store token committed to a mobile repository lets anyone
+            // publish an impostor build under the client's name, and unlike a leaked
+            // server secret it cannot be rotated without a store review.
+            sh '''
+              mkdir -p reports
+              if grep -rInE \
+                   '(-----BEGIN [A-Z ]*PRIVATE KEY|EXPO_TOKEN=|GOOGLE_PLAY_|keyPassword|storePassword)' \
+                   --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=reports \
+                   --exclude=Jenkinsfile . > reports/secrets.txt; then
+                echo "Secret potentiel dans le depot :"
+                cat reports/secrets.txt
+                exit 1
+              fi
+              echo "  aucun secret en clair dans le depot"
+
+              # The binary forms, which a text search would miss entirely.
+              if find . -path ./node_modules -prune -o \
+                   \\( -name '*.keystore' -o -name '*.jks' -o -name '*.p12' \
+                      -o -name '*.mobileprovision' \\) -print | grep -q .; then
+                echo "Un fichier de signature est versionne. Il doit etre un credential Jenkins."
+                exit 1
+              fi
+              echo "  aucun fichier de signature versionne"
+            '''
+          }
+        }
+      }
+    }
+
+    stage('Smoke test of the domain') {
+      agent {
+        docker {
+          image 'node:24-bookworm-slim'
+          args '-v npm-cache:/root/.npm'
+          reuseNode true
+        }
+      }
+      steps {
+        // The part of a hybrid build that needs no native toolchain, checked before forty
+        // minutes of Gradle are spent on it.
+        //
+        // It verifies something the unit tests cannot: that the modules load and work
+        // together when imported the way the APPLICATION imports them, with the runtime
+        // erasing the types, rather than the way the test runner does, with a transform in
+        // between. That difference is not academic: a constructor parameter property
+        // passes every test here and refuses to load under the bundler, which is exactly
+        // the defect this stage caught the first time it ran.
+        sh 'node scripts/fumee.ts'
+      }
+    }
+
+    stage('Build Android') {
+      when { anyOf { branch 'develop'; buildingTag() } }
+      steps {
+        script {
+          // Yellow rather than absent. Without a keystore there is no signed bundle, and
+          // an unsigned .aab is a file no store will accept: building one anyway would
+          // produce an artefact that looks like a release and is not.
+          avecCredentialsOuJaune('''Build Android NON produit : le credential `android-keystore` n'existe pas sur ce Jenkins.
+Il faut une cle de signature Android, un fichier .jks depose en credential de type Secret
+file, plus `android-keystore-password` et `android-key-alias`. Cette cle engage l'identite
+de l'editeur sur le Play Store et ne se regenere pas : la perdre oblige a republier
+l'application sous un autre identifiant, en perdant les installations existantes.
+Voir CST D.2, "Gestion des secrets".''') {
+
+            withCredentials([
+              file(credentialsId: 'android-keystore', variable: 'KEYSTORE_FILE'),
+              string(credentialsId: 'android-keystore-password', variable: 'KEYSTORE_PASSWORD'),
+              string(credentialsId: 'android-key-alias', variable: 'KEY_ALIAS')
+            ]) {
+              docker.image('reactnativecommunity/react-native-android:v13.0')
+                    .inside('-v gradle-cache:/root/.gradle -v npm-cache:/root/.npm') {
+                sh 'npm ci --no-audit --no-fund'
+                // Prebuild generates the native project from app.json. Committing
+                // `android/` instead would mean maintaining generated code by hand, and
+                // it drifts from the configuration that produced it.
+                sh 'npx expo prebuild --platform android --no-install --clean'
+
+                sh '''
+                  cp "$KEYSTORE_FILE" android/app/release.keystore
+                  cd android
+                  ./gradlew bundleRelease \
+                    -Pandroid.injected.signing.store.file=app/release.keystore \
+                    -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+                    -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+                    -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+                '''
+
+                // Removed immediately, whether the build worked or not: a keystore left in
+                // a workspace is read by the next job that lands on this agent.
+                sh 'shred -u android/app/release.keystore 2>/dev/null || rm -f android/app/release.keystore'
+
+                sh '''
+                  mkdir -p "$ARTIFACT_STORE/$TAG"
+                  cp android/app/build/outputs/bundle/release/app-release.aab "$ARTIFACT_STORE/$TAG/"
+                  sha256sum "$ARTIFACT_STORE/$TAG/app-release.aab" > "$ARTIFACT_STORE/$TAG/app-release.aab.sha256"
+                '''
+                archiveArtifacts artifacts: 'android/app/build/outputs/bundle/release/*.aab',
+                                 fingerprint: true
+              }
+            }
+          }
+        }
+      }
+    }
+
+    stage('Build iOS') {
+      when { anyOf { branch 'develop'; buildingTag() } }
+      steps {
+        script {
+          // Asked, not waited for.
+          //
+          // Two earlier shapes of this guard were wrong in different ways. Calling
+          // `nodesByLabel` directly killed the build with `No such DSL method`, because
+          // the step comes from a plugin this controller does not carry. Wrapping
+          // `node('macos')` in a one minute timeout and catching it turned the whole
+          // build ABORTED, which is the status for "a human cancelled this" and reads as
+          // nothing of the sort on a trend.
+          //
+          // `agentMacOsDisponible()` below asks the question and treats "I cannot ask"
+          // as "there is none", which is the safe reading: requesting a node that will
+          // never exist blocks an executor for ever.
+          if (!agentMacOsDisponible()) {
+            unstable('''Build iOS NON produit : aucun agent portant le label `macos`.
+La chaine Apple ne tourne pas dans un conteneur Linux, et aucune image Docker n'y remedie :
+xcodebuild, le trousseau et la signature exigent macOS. Il faut une machine Apple raccordee
+en agent Jenkins, ce que le VPS de l'agence ne peut pas fournir. Voir CST D.3,
+"Dimensionnement".''')
+            return
+          }
+
+          node('macos') {
+            checkout scm
+            avecCredentialsOuJaune('''Build iOS NON produit : un agent macOS existe, mais les credentials de signature Apple
+manquent. Il faut `ios-certificate`, `ios-certificate-password` et
+`ios-provisioning-profile`, obtenus depuis un compte Apple Developer.''') {
+            withCredentials([
+              file(credentialsId: 'ios-certificate', variable: 'IOS_CERT'),
+              string(credentialsId: 'ios-certificate-password', variable: 'IOS_CERT_PASSWORD'),
+              file(credentialsId: 'ios-provisioning-profile', variable: 'IOS_PROFILE')
+            ]) {
+              sh '''
+                npm ci --no-audit --no-fund
+                npx expo prebuild --platform ios --no-install --clean
+
+                # A keychain created for this build and deleted after it, so a certificate
+                # is never left unlocked on a shared agent.
+                security create-keychain -p "$IOS_CERT_PASSWORD" build.keychain
+                security default-keychain -s build.keychain
+                security unlock-keychain -p "$IOS_CERT_PASSWORD" build.keychain
+                security import "$IOS_CERT" -k build.keychain -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign
+                security set-key-partition-list -S apple-tool:,apple: -s -k "$IOS_CERT_PASSWORD" build.keychain
+
+                mkdir -p ~/Library/MobileDevice/Provisioning\\ Profiles
+                cp "$IOS_PROFILE" ~/Library/MobileDevice/Provisioning\\ Profiles/
+
+                cd ios
+                xcodebuild -workspace *.xcworkspace -scheme app -configuration Release \
+                  -archivePath build/app.xcarchive archive
+                xcodebuild -exportArchive -archivePath build/app.xcarchive \
+                  -exportOptionsPlist ExportOptions.plist -exportPath build/
+              '''
+            }
+            sh 'security delete-keychain build.keychain || true'
+            archiveArtifacts artifacts: 'ios/build/*.ipa', fingerprint: true
+            }           // avecCredentialsOuJaune
+          }             // node('macos')
+        }               // script
+      }
+    }
+
+    stage('Functional tests on a device') {
+      when { anyOf { branch 'develop'; buildingTag() } }
+      steps {
+        script {
+          // The emulator needs hardware virtualisation. A VPS is itself a guest, and
+          // nested virtualisation is off on this host, so /dev/kvm does not exist.
+          // Running the emulator in software would take about forty minutes per build and
+          // time out long before the suite finished.
+          def kvm = sh(script: 'test -e /dev/kvm', returnStatus: true) == 0
+          if (!kvm) {
+            unstable('''Parcours sur emulateur NON execute : /dev/kvm est absent de cet hote.
+L\'emulateur Android exige la virtualisation materielle. Le VPS est lui meme une machine
+invitee et la virtualisation imbriquee n\'y est pas activee, donc l\'emulateur tournerait en
+logiciel, a environ quarante minutes par build. Les defauts que ce parcours attrape, une
+demande de permission, un clavier qui couvre un champ, un plantage au demarrage a froid,
+n\'existent que sur un vrai runtime : ils ne sont PAS couverts par les tests unitaires.
+Il faut un hote avec KVM, ou une ferme d\'appareils.''')
+            return
+          }
+
+          sh '''
+            docker run --rm --device /dev/kvm \
+              -v "$PWD:/work" -w /work \
+              -v "$ARTIFACT_STORE/$TAG:/artifacts" \
+              budtmo/docker-android:emulator_13.0 \
+              npx maestro test --format junit --output reports/junit/maestro.xml .maestro/
+          '''
+        }
+      }
+    }
+
+    stage('Publish an over-the-air update') {
+      when { branch 'develop' }
+      steps {
+        script {
+          avecCredentialsOuJaune('''Mise a jour OTA NON publiee : le credential `expo-token` n'existe pas.
+C'est l'equivalent du "deploiement en dev" pour cette forme de projet : le bundle
+JavaScript atteint les testeurs en minutes sans passer par une revue de store, ce qui est
+la raison meme d'avoir choisi une pile hybride. Elle ne peut PAS livrer un changement de
+code natif : cela demande un nouveau binaire, et pretendre le contraire est la facon dont
+une equipe publie une mise a jour qui casse l'application au demarrage.
+Il faut un compte Expo et un jeton depose en credential de type Secret text.''') {
+
+            withCredentials([string(credentialsId: 'expo-token', variable: 'EXPO_TOKEN')]) {
+              docker.image('node:24-bookworm-slim').inside('-v npm-cache:/root/.npm') {
+                sh 'npx eas update --branch development --message "CI $TAG" --non-interactive'
+              }
+            }
+          }
+        }
+      }
+    }
+
+    stage('Submit to the store tracks') {
+      when { buildingTag() }
+      steps {
+        script {
+          avecCredentialsOuJaune('''Depot sur les pistes de test NON effectue : le credential
+`google-play-service-account` n'existe pas. Il faut un compte developpeur Google Play et
+un compte de service autorise sur la fiche de l'application.''') {
+
+            withCredentials([
+              file(credentialsId: 'google-play-service-account', variable: 'PLAY_SA'),
+              string(credentialsId: 'expo-token', variable: 'EXPO_TOKEN')
+            ]) {
+              // The approval is asked INSIDE the guard, after the credentials resolve.
+              // Asked before, a build with nothing to submit would still stop for an hour
+              // waiting for a person to approve a step that cannot run, and whoever
+              // approved it would watch it go yellow anyway.
+              //
+              // Never straight to the public track: a store review takes days and is not
+              // reversible on demand, so the automation stops at the internal track and a
+              // person promotes from there. Same reasoning as the production gate on the
+              // client project, for a stronger reason: once customers have installed a bad
+              // release, it cannot be rolled back at all.
+              timeout(time: 60, unit: 'MINUTES') {
+                input message: "Deposer ${env.TAG_NAME} sur les pistes de test internes ?",
+                      ok: 'Deposer', submitterParameter: 'approver'
+              }
+
+              docker.image('node:24-bookworm-slim').inside('-v npm-cache:/root/.npm') {
+                sh 'npx eas submit --platform android --path "$ARTIFACT_STORE/$TAG/app-release.aab" --non-interactive'
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      // No second `node` allocation: the pipeline has a global agent, so this block runs
+      // in the workspace that holds the reports. Allocating another would land on an empty
+      // directory and archive nothing while reporting success.
+      junit allowEmptyResults: true, testResults: 'reports/junit/*.xml'
+      archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+    }
+    unstable {
+      echo '''
+Build JAUNE. Une ou plusieurs etapes natives n\'ont pas pu s\'executer, et chacune a dit
+laquelle et ce qui lui manque. Ce n\'est pas un echec du code : les portes qualite et les
+tests unitaires sont passes. C\'est la liste de ce que l\'agence doit obtenir pour livrer
+cette forme de projet jusqu\'au store.'''
+    }
+  }
+}
+
+/**
+ * Whether a macOS agent is connected.
+ *
+ * `nodesByLabel` is the right step for this and it is the one asked for first. It is not
+ * installed on this controller, and a missing DSL method is a `NoSuchMethodError`, an
+ * Error rather than an Exception, so it is caught as a Throwable here.
+ *
+ * "I cannot ask" returns false, deliberately. The alternative reading, assume an agent is
+ * there and request it, blocks an executor for ever on a node that will never connect.
+ * The caller then reports UNSTABLE with a sentence naming what is missing, which is true
+ * in both cases: either there is no macOS machine, or there is no way to find out, and
+ * neither produces an .ipa.
+ */
+boolean agentMacOsDisponible() {
+  try {
+    return !nodesByLabel('macos').isEmpty()
+  } catch (Throwable indisponible) {
+    echo "Impossible d'interroger les agents macOS : ${indisponible.getClass().getSimpleName()}."
+    return false
+  }
+}
+
+/**
+ * Runs a block, and turns a MISSING CREDENTIAL into a yellow build with an explanation.
+ *
+ * The obvious implementation asks Jenkins whether a credential id exists, through
+ * `CredentialsProvider.lookupCredentialsInItemGroup`. The Groovy sandbox refuses it, and
+ * rightly so: a pipeline that can enumerate the credential store is a pipeline that can
+ * enumerate every client's secrets. Approving that signature would open it for every job
+ * on the controller, to fix a cosmetic problem in one.
+ *
+ * So the block is attempted, and the one exception that means "this credential is not
+ * configured" is caught. Matched on the message rather than on the exception class,
+ * because the class lives in a plugin and referencing it would be a second sandbox
+ * approval for no gain. Anything else is re-thrown untouched: a Gradle failure has to stay
+ * a failure, and swallowing it here is exactly how a pipeline starts reporting yellow for
+ * red.
+ */
+void avecCredentialsOuJaune(String explication, Closure corps) {
+  try {
+    corps()
+  } catch (Exception erreur) {
+    String message = erreur.getMessage() ?: ''
+    if (!message.contains('Could not find credentials')) {
+      throw erreur
+    }
+    unstable(explication)
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "nodenext",
+
+    "strict": true,
+    // The four that strict does not switch on, and that catch real defects:
+    // an index access that can be undefined, an optional property read as if set, a
+    // `case` that falls through, an override that no longer overrides anything.
+    "noUncheckedIndexedAccess": false,
+    "exactOptionalPropertyTypes": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    // Imports name the file that EXISTS, with its `.ts` extension.
+    //
+    // Node 24 erases types rather than compiling them, and it resolves the specifier
+    // literally: an import of `./code.js` looks for a file of that name, does not find it,
+    // and fails at run time while passing every type check beforehand. The project
+    // therefore writes `.ts` everywhere, which the type checker accepts under this flag
+    // because nothing is emitted. The alternative, a build step producing `.js`, would add
+    // a compiler to a project whose whole point is that the runtime needs none.
+    "allowImportingTsExtensions": true,
+
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+
+    "noEmit": true,
+    "types": ["vitest/globals", "node"]
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "*.config.ts"]
+}

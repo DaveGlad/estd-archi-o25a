@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Thé Tip Top",
+    "slug": "theetiptop-compagnon",
+    "scheme": "theetiptop",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "assetBundlePatterns": ["**/*"],
+
+    "android": {
+      "package": "fr.theetiptop.compagnon",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#1B5E3F"
+      },
+      "permissions": ["android.permission.CAMERA", "android.permission.INTERNET"],
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.READ_CONTACTS"
+      ]
+    },
+
+    "ios": {
+      "bundleIdentifier": "fr.theetiptop.compagnon",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Pour lire le code imprime sur votre ticket de caisse. Aucune photo n'est conservee ni envoyee.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Pour lire le code imprime sur votre ticket de caisse. Aucune photo n'est conservee ni envoyee."
+        }
+      ]
+    ],
+
+    "updates": {
+      "enabled": true,
+      "fallbackToCacheTimeout": 3000
+    },
+
+    "runtimeVersion": {
+      "policy": "appVersion"
+    }
+  }
+}

@@ -1,0 +1,80 @@
+# Nginx serving a pre-built static site, and nothing else.
+#
+# No PHP, no proxy, no runtime. That is the point of this project shape: the image has no
+# interpreter to patch and no dependency that can be exploited, so the monthly security
+# work on it comes down to rebuilding on a newer nginx:alpine.
+#
+# A `.template` because __BUILD_COMMIT__ below is substituted when the IMAGE is built, not
+# when the container starts. The official entrypoint can do it at start up, and that is
+# the documented route, but it needs to write into /etc/nginx/conf.d and the container
+# runs with a read-only root filesystem. Doing it at build time leaves nothing to write.
+#
+# The placeholder is `__BUILD_COMMIT__` and not `${BUILD_COMMIT}` on purpose. The dollar
+# form is shell syntax: inside the Dockerfile's RUN it was expanded to an empty string by
+# /bin/sh before `sed` ever saw it, so the substitution matched nothing and the build
+# failed on the guard that checks the commit actually landed. A marker that no shell
+# recognises cannot be eaten on the way. `$uri` and `$host` below are untouched either
+# way, since `sed` is told to replace one exact string.
+
+server {
+    listen       8080;
+    listen       [::]:8080;
+    server_name  _;
+    root         /usr/share/nginx/html;
+    index        index.html;
+
+    # The identity of the build that is online. `curl -I` answers which commit is serving,
+    # which is the question asked first during an incident and otherwise answered by
+    # guessing at a container tag.
+    add_header X-Build-Commit "__BUILD_COMMIT__" always;
+
+    # Serve the .br and .gz written at build time instead of compressing per request. The
+    # work was done once, at the highest quality setting, which per-request compression
+    # could never afford.
+    #
+    # Only gzip_static here: brotli_static needs a module the official image does not
+    # carry, and building a custom nginx for it would trade a real maintenance burden for
+    # about 15 % on three text files. The .br copies are written and kept, so the day the
+    # agency runs an image that has the module, turning it on is one line.
+    gzip_static on;
+
+    # Security headers. A brochure site is a small target, but it is a target: a defaced
+    # agency site is the worst possible advertisement for an agency that sells delivery.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()" always;
+    # Everything the pages load comes from this origin, so the policy can be strict without
+    # breaking anything. `form-action 'self'` is what stops an injected form from posting
+    # the contact details somewhere else.
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'" always;
+
+    # Nothing is fingerprinted, so the HTML is revalidated and the assets are cached for a
+    # day. A brochure site changes a few times a year; a year-long cache would mean a
+    # correction to the legal notice takes a year to reach a returning visitor.
+    location ~* \.(?:css|js|svg|avif|webp|jpg|jpeg|png|ico)$ {
+        expires 1d;
+        add_header Cache-Control "public, max-age=86400";
+    }
+
+    location = /health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Clean URLs: /contact serves contact.html, and a missing page gets our own 404
+    # document rather than Nginx's, which names the version it runs.
+    location / {
+        try_files $uri $uri.html $uri/ =404;
+    }
+
+    error_page 404 /404.html;
+    location = /404.html {
+        internal;
+    }
+
+    # Nginx announces its exact version in every response otherwise, which is a free hint
+    # for anyone scanning for a known defect.
+    server_tokens off;
+}

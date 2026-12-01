@@ -18,22 +18,30 @@ L'administration de Jenkins reste à l'équipe plateforme décrite au CST partie
 Le point 7 impose que le workflow s'adapte à tous les projets de l'agence. Trois formes de
 projet, trois pipelines, et c'est ce qui **prouve** la généricité au lieu de l'affirmer.
 
-| Projet | Fichier | Où il vit réellement |
-|---|---|---|
-| Site administrable (le client Thé Tip Top) |, | `06-app/theetiptop-contest/Jenkinsfile` |
-| Site vitrine HTML/CSS | `Jenkinsfile.site-vitrine` | À copier à la racine de `demo-site-vitrine` |
-| Application mobile hybride | `Jenkinsfile.app-mobile` | À copier à la racine de `demo-app-mobile` |
+| Projet | Dépôt | Où vit son `Jenkinsfile` | État |
+|---|---|---|---|
+| Site administrable (le client Thé Tip Top) | GitHub `DaveGlad/estd-archi-o25a` | `06-app/theetiptop-contest/Jenkinsfile` | `main` et `develop` au vert |
+| Site vitrine HTML/CSS | Gitea `furious-ducks/demo-site-vitrine` | à la racine du dépôt | `main` et `develop` au vert |
+| Application mobile hybride | Gitea `furious-ducks/demo-app-mobile` | à la racine du dépôt | `main` au vert, `develop` en jaune assumé |
 
-Les deux fichiers de démonstration sont ici parce que leurs dépôts sont séparés ; celui du
-client est à la racine de son monorepo, exactement là où la contrainte n° 5 demande qu'il
-soit.
+Le code source des deux projets de démonstration est dans `05-workflow/demos/`, et chacun
+est poussé à la racine de son propre dépôt Gitea. Le `Jenkinsfile` du client est à la racine
+de son monorepo, exactement là où la contrainte n° 5 demande qu'il soit : dans le dépôt du
+projet, modifiable par une demande de fusion, sans compte sur le serveur d'intégration.
+
+Le jaune de l'application mobile est voulu. Quatre de ses étapes demandent un keystore
+Android, une machine macOS, de la virtualisation matérielle et des comptes de store, que
+l'agence n'a pas sur cette infrastructure. Chacune est écrite en entier, gardée par une
+vérification de ce qui lui manque, et dit laquelle. Les supprimer aurait donné un vert qui
+ne prouve rien ; les remplacer par une commande qui passe toujours aurait été un mensonge
+répété à chaque build. Le détail est dans le README du projet.
 
 ### Ce que chaque forme impose de différent
 
 | | Vitrine | Site administrable | Mobile |
 |---|---|---|---|
 | Optimisation des assets | **Tout le build** : minification HTML/CSS/JS, AVIF/WebP, pré-compression | Faite par Next.js et webpack pendant le build | Bundle Metro |
-| Tests | Validation HTML, liens morts, Lighthouse | Unitaires, intégration (vraie base), fonctionnels sur l'environnement déployé | Unitaires, puis parcours sur émulateur |
+| Tests | Validation HTML, liens morts, budget de poids bloquant | Unitaires, intégration (vraie base), fonctionnels sur l'environnement déployé | Unitaires, puis parcours sur émulateur |
 | Artefact | Image Nginx | Trois images Docker | **`.aab` / `.ipa` signés**, pas une image |
 | Déploiement | Automatique en dev, validé en prod | Automatique en dev et préprod, validé en prod | **Pas de déploiement** : mise à jour OTA, puis piste de test |
 
