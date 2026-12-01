@@ -1,0 +1,13 @@
+# Everything the image does not need, and two things it must never receive.
+#
+# `dist` is excluded deliberately: if a developer's local build were copied in, the image
+# would ship files nobody can trace to a commit. The build stage regenerates it from `src`.
+node_modules
+dist
+.git
+.gitignore
+Jenkinsfile
+README.md
+reports
+.lighthouseci
+*.log

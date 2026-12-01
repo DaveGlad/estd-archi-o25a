@@ -1,0 +1,270 @@
+// Pipeline of `demo-site-vitrine`, a plain HTML and CSS brochure site.
+//
+// Second of the three project shapes requirement n° 7 names: "Site vitrine HTML-CSS". It
+// exists to prove the workflow is generic rather than built around one project. A pipeline
+// that only ever ran the Nx monorepo would prove nothing about the agency's other clients.
+//
+// What this shape needs that the monorepo does not:
+//
+//   - asset optimisation is the WHOLE build, not a side effect of a framework (req. 4a)
+//   - HTML validation, since there is no compiler to catch a malformed tag
+//   - a weight budget, asserted, because a brochure site has no other performance lever
+//   - an Nginx image with no runtime in it at all
+//
+// What it does not need: database migrations, integration tests against a real database, a
+// release train with a preprod. Those stages are ABSENT rather than stubbed. An empty stage
+// that always passes is a lie told once per build.
+//
+// This file lives in the project repository, which is requirement n° 5: a developer changes
+// the pipeline through a merge request, and nobody needs an account on the CI server.
+
+pipeline {
+  // One agent for the whole run, as on the client project and for the same reason: with
+  // `agent none`, each stage allocates its own empty workspace and nothing checks the code
+  // out again, so `npm ci` fails on a lock file that is in fact committed.
+  agent { label 'docker' }
+
+  options {
+    timestamps()
+    timeout(time: 20, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
+  }
+
+  environment {
+    // The single host, as on the client project: the registry answers on its `/v2` path.
+    REGISTRY        = 'srv1581779.hstgr.cloud'
+    IMAGE_NAMESPACE = 'demo'
+    IMAGE_NAME      = 'site-vitrine'
+    // The commit, never `latest`. `env.GIT_COMMIT` is not populated this early in a
+    // multibranch job, so the build number keeps rebuilds of one commit apart.
+    TAG             = "${env.GIT_COMMIT ?: 'b' + env.BUILD_NUMBER}".take(12)
+    DOCKER_BUILDKIT = '1'
+  }
+
+  stages {
+
+    stage('Install') {
+      agent {
+        docker {
+          image 'node:24-bookworm-slim'
+          args '-v npm-cache:/root/.npm'
+          reuseNode true
+        }
+      }
+      steps {
+        // `npm ci`, not `npm install`: it installs exactly the lock file and fails if the
+        // two have drifted, which is what makes a build reproducible six months later.
+        sh 'npm ci --no-audit --no-fund'
+      }
+    }
+
+    stage('Build and optimise') {
+      agent {
+        docker {
+          image 'node:24-bookworm-slim'
+          args '-v npm-cache:/root/.npm'
+          reuseNode true
+        }
+      }
+      steps {
+        // Requirement 4a, and on this project it is the reason to have a pipeline at all.
+        // A brochure site is shipped by hand otherwise, and "shipped by hand" is
+        // dysfunction n° 3 of the état des lieux.
+        //
+        // Also the one eco-responsibility lever the brief asks the agency to consider:
+        // bytes not sent are energy not spent, on every visit, for the life of the site.
+        sh 'GIT_COMMIT="$TAG" npm run build'
+      }
+    }
+
+    // Three checks that do not depend on each other, so they run together.
+    //
+    // No `agent` on THIS stage. Declarative refuses an agent on a stage that contains
+    // parallel stages, and that exact mistake is what made build 2 of the client project
+    // fail before a single step ran: the pipeline did not compile, and the message named a
+    // line rather than the rule. Each nested stage declares its own agent instead.
+    stage('Quality gates') {
+      parallel {
+
+        stage('HTML') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            // No compiler on this project, so the validator is the only thing between a
+            // malformed tag and production. The accessibility rules are part of the same
+            // run: labels, heading order, alternative text, which is how the RGAA level
+            // the legal notice claims stays true after the page it describes changes.
+            sh '''
+              mkdir -p reports/junit
+              npx html-validate "src/**/*.html" --formatter junit > reports/junit/html-validate.xml
+            '''
+          }
+        }
+
+        stage('Links') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            // A brochure site is mostly links, and a dead one is the defect a client
+            // notices before the agency does.
+            sh '''
+              mkdir -p reports/junit
+              npx linkinator ./dist --recurse --silent \
+                --skip "^https://furious-ducks\\.fr" \
+                --format junit > reports/junit/links.xml
+            '''
+          }
+        }
+
+        stage('Weight budget') {
+          agent {
+            docker {
+              image 'node:24-bookworm-slim'
+              args '-v npm-cache:/root/.npm'
+              reuseNode true
+            }
+          }
+          steps {
+            // 120 ko transferred per page, asserted rather than observed. Lighthouse would
+            // report more, and it is the right tool once the site has a URL to visit; it
+            // needs a headless Chromium, about 400 Mo in the agent image, to measure on a
+            // three page static site what `scripts/budget.mjs` measures exactly. The day
+            // this project gets a staging URL, Lighthouse CI replaces this stage and the
+            // threshold moves with it.
+            sh 'node scripts/budget.mjs | tee reports/budget.txt'
+          }
+        }
+      }
+    }
+
+    stage('Build image') {
+      when { anyOf { branch 'develop'; buildingTag() } }
+      steps {
+        // nginx:alpine serving `dist`, nothing else. No runtime, no interpreter, nothing
+        // to patch monthly, which is the right answer for a static site and the reason
+        // this shape deploys in seconds.
+        sh '''
+          docker build \
+            --build-arg GIT_COMMIT="$TAG" \
+            -t "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" .
+        '''
+      }
+    }
+
+    stage('Scan image') {
+      when { anyOf { branch 'develop'; buildingTag() } }
+      steps {
+        // Requirement n° 4d. HIGH and CRITICAL stop the build; `--ignore-unfixed` because a
+        // finding with no available fix is information, not an action, and a gate that
+        // fires on something nobody can resolve is a gate the team learns to bypass.
+        sh '''
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache \
+            aquasec/trivy:latest image \
+            --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
+            --format table \
+            "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG"
+        '''
+      }
+    }
+
+    stage('Push to registry') {
+      when { anyOf { branch 'develop'; buildingTag() } }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'registry-credentials',
+                                          usernameVariable: 'REG_USER',
+                                          passwordVariable: 'REG_PASS')]) {
+          sh '''
+            echo "$REG_PASS" | docker login "$REGISTRY" -u "$REG_USER" --password-stdin
+            docker push "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG"
+            docker logout "$REGISTRY"
+          '''
+        }
+      }
+    }
+
+    stage('Deploy to dev') {
+      when { branch 'develop' }
+      steps {
+        sh './scripts/deploy.sh dev "$TAG"'
+      }
+    }
+
+    stage('Smoke test on dev') {
+      when { branch 'develop' }
+      steps {
+        // Four assertions against the deployed container, not against `dist`. They are the
+        // difference between "the files were built" and "the site is serving": the second
+        // one is what the client cares about, and the only one the Nginx configuration can
+        // break.
+        sh '''
+          base=http://127.0.0.1:3300
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/")
+          [ "$code" = "200" ] || { echo "accueil : $code"; exit 1; }
+
+          # Clean URL, served by try_files without the extension.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/mentions-legales")
+          [ "$code" = "200" ] || { echo "URL propre : $code"; exit 1; }
+
+          # A missing page must be our own 404 document, not Nginx's, which names its version.
+          curl -s "$base/page-qui-nexiste-pas" | grep -q "Cette page n'existe pas" \
+            || { echo "la page 404 du site n'est pas servie"; exit 1; }
+
+          # The build identity travels with the response, which is what makes an incident
+          # start with a fact rather than with a guess at a container tag.
+          served=$(curl -sI "$base/" | tr -d '\\r' | sed -n 's/^X-Build-Commit: //p')
+          [ "$served" = "$TAG" ] || { echo "en ligne : $served, attendu $TAG"; exit 1; }
+
+          echo "  les quatre verifications passent, commit $served en ligne"
+        '''
+      }
+    }
+
+    stage('Approve publication') {
+      when { buildingTag() }
+      steps {
+        // The same human gate as the client project, for a smaller but real reason: the
+        // site is the client's public face, and the agency does not publish to it
+        // unattended.
+        timeout(time: 60, unit: 'MINUTES') {
+          input message: "Publier ${env.TAG_NAME} en PRODUCTION ?", ok: 'Publier',
+                submitterParameter: 'approver'
+        }
+      }
+    }
+
+    stage('Deploy to production') {
+      when { buildingTag() }
+      steps {
+        sh './scripts/deploy.sh prod "$TAG"'
+      }
+    }
+  }
+
+  post {
+    always {
+      // No `node('docker')` wrapper here. The pipeline has a global agent, so this block
+      // already runs in the workspace that holds the reports; allocating a second node
+      // would land on an empty directory and archive nothing, while reporting success.
+      junit allowEmptyResults: true, testResults: 'reports/junit/*.xml'
+      archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true, fingerprint: false
+    }
+    cleanup {
+      // The agent is discarded after each build, but the images it built are on the shared
+      // host daemon and would otherwise accumulate at one per build.
+      sh 'docker image rm -f "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" 2>/dev/null || true'
+    }
+  }
+}

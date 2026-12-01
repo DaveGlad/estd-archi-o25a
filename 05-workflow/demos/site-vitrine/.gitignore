@@ -1,0 +1,6 @@
+node_modules/
+dist/
+reports/
+.lighthouseci/
+*.log
+.DS_Store

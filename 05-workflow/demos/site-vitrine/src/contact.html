@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nous ecrire, Furious Ducks</title>
+    <meta
+      name="description"
+      content="Decrivez votre projet en quelques lignes. Nous repondons sous deux jours ouvres."
+    />
+    <link rel="canonical" href="https://furious-ducks.fr/contact.html" />
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+  </head>
+
+  <body>
+    <a class="saut" href="#contenu">Aller au contenu</a>
+
+    <header class="entete">
+      <nav class="nav" aria-label="Navigation principale">
+        <a class="marque" href="index.html">
+          <img src="img/logo.svg" alt="Furious Ducks" width="132" height="32" />
+        </a>
+        <ul class="nav-liens">
+          <li><a href="index.html#metiers">Nos metiers</a></li>
+          <li><a href="index.html#methode">Notre methode</a></li>
+          <li><a href="index.html#references">References</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main id="contenu" class="page-etroite">
+      <h1>Nous ecrire</h1>
+      <p class="chapeau">
+        Quelques lignes suffisent pour commencer. Nous repondons sous deux jours ouvres, et
+        nous disons non quand le projet n'est pas pour nous.
+      </p>
+
+      <!--
+        No action attribute, and that is deliberate on a brochure site.
+        The form is wired by js/app.js to the agency's own endpoint, which keeps the
+        static build free of any server. Submitting with JavaScript off falls back to the
+        mailto link below, which is the one route that always works.
+      -->
+      <form class="formulaire" id="formulaire-contact" novalidate>
+        <div class="champ">
+          <label for="nom">Votre nom</label>
+          <input id="nom" name="nom" type="text" autocomplete="name" required />
+        </div>
+
+        <div class="champ">
+          <label for="courriel">Votre adresse de courriel</label>
+          <input id="courriel" name="courriel" type="email" autocomplete="email" required />
+          <p class="aide" id="aide-courriel">Pour vous repondre, et rien d'autre.</p>
+        </div>
+
+        <div class="champ">
+          <label for="budget">Budget envisage</label>
+          <select id="budget" name="budget">
+            <option value="">Je ne sais pas encore</option>
+            <option value="moins-20k">Moins de 20 000 euros</option>
+            <option value="20k-60k">De 20 000 a 60 000 euros</option>
+            <option value="plus-60k">Plus de 60 000 euros</option>
+          </select>
+        </div>
+
+        <div class="champ">
+          <label for="message">Votre projet</label>
+          <textarea id="message" name="message" rows="7" required></textarea>
+        </div>
+
+        <div class="champ champ-case">
+          <input id="consentement" name="consentement" type="checkbox" required />
+          <label for="consentement">
+            J'accepte que ces informations soient utilisees pour me repondre. Elles sont
+            conservees douze mois, voir les
+            <a href="mentions-legales.html">mentions legales</a>.
+          </label>
+        </div>
+
+        <p class="formulaire-actions">
+          <button class="bouton" type="submit">Envoyer</button>
+        </p>
+
+        <p class="statut" id="statut-formulaire" role="status" aria-live="polite"></p>
+      </form>
+
+      <p class="repli">
+        Sans JavaScript, ecrivez directement a
+        <a href="mailto:bonjour@furious-ducks.fr">bonjour@furious-ducks.fr</a>.
+      </p>
+    </main>
+
+    <footer class="pied">
+      <div class="pied-grille">
+        <div>
+          <img src="img/logo.svg" alt="Furious Ducks" width="132" height="32" />
+          <p class="pied-adresse">
+            14 rue de la Fontaine au Roi<br />
+            75011 Paris
+          </p>
+        </div>
+        <nav aria-label="Navigation de pied de page">
+          <h2 class="pied-titre">Le site</h2>
+          <ul>
+            <li><a href="index.html">Accueil</a></li>
+            <li><a href="contact.html">Nous ecrire</a></li>
+            <li><a href="mentions-legales.html">Mentions legales</a></li>
+          </ul>
+        </nav>
+        <div>
+          <h2 class="pied-titre">Nous joindre</h2>
+          <ul>
+            <li><a href="mailto:bonjour@furious-ducks.fr">bonjour@furious-ducks.fr</a></li>
+            <li><a href="tel:+33144556677">01&nbsp;44&nbsp;55&nbsp;66&nbsp;77</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="pied-legal">SAS Furious Ducks, 892 417 365 00018. Tous droits reserves.</p>
+    </footer>
+
+    <script src="js/app.js" defer></script>
+  </body>
+</html>
