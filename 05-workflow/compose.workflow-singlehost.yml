@@ -46,6 +46,26 @@ services:
       # be able to push, to delete a branch or to create a repository.
       GITEA_CI_USER: ${GITEA_CI_USER:-jenkins-ci}
       GITEA_CI_TOKEN: ${GITEA_CI_TOKEN}
+
+    # The single host's own name, routed through the bridge gateway.
+    #
+    # The controller sits on `workflow`, which is `internal: true`, so it has no route out
+    # and cannot reach the machine's public address: a request to it fails to connect in
+    # two milliseconds, because a container reaching its own host by its public address
+    # needs hairpin NAT and this provider's network does not do it.
+    #
+    # The build agents are on the default bridge and have the opposite problem: they reach
+    # the internet and GitHub, and `gitea` means nothing to them. A multibranch job has ONE
+    # remote URL for both, so the two had to agree on something, and the public address
+    # with this line is the only form that works from both sides. Traefik routes it on the
+    # Host header as usual and the certificate matches, because the name never changes.
+    #
+    # Measured before being written: from the controller, `https://<domaine>/git/` returned
+    # 000 and `http://gitea:3000/` returned 200; from a bridge container with this mapping,
+    # the public address returned 200.
+    extra_hosts:
+      - "${SINGLE_HOST}:host-gateway"
+
     labels: !override
       traefik.enable: 'true'
       traefik.docker.network: ${EDGE_NETWORK:-edge}

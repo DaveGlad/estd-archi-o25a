@@ -86,16 +86,32 @@ jenkins:
                 # secret and the till API keys. Read-only: a pipeline deploys, it does
                 # not rewrite the environment it deploys into.
                 - "type=bind,source=/etc/theetiptop/env,destination=/etc/theetiptop/env,readonly"
-              # Attached to the workflow network, so the agent resolves `gitea`,
-              # `registry` and the other service names exactly as the controller does.
+              # NO `network:` here, and that is a decision rather than an omission.
               #
-              # Without it the agent lands on the default bridge, where those names mean
-              # nothing, and the symptom is confusing in a specific way: branch indexing
-              # SUCCEEDS, because the controller lists the branches, and the clone then
-              # fails with "Could not resolve host: gitea", because the agent is the one
-              # that fetches them. Two containers doing two halves of one job, and only
-              # the second half is on the wrong network.
-              network: "furious-ducks-workflow_workflow"
+              # Attaching the agent to `furious-ducks-workflow_workflow` looks obviously
+              # right: it would let the agent resolve `gitea` and `registry` by service
+              # name, exactly as the controller does. It was tried, and it broke the
+              # client's pipeline within one build: that network is declared
+              # `internal: true`, deliberately, so a container on it has no route out.
+              # The agent could suddenly reach Gitea and no longer reach github.com,
+              # where the client project lives, and the build died on
+              # "Could not resolve host: github.com".
+              #
+              # The alternative was a second network with egress, which would hand every
+              # build agent a route out of an isolation boundary the architecture sets on
+              # purpose. Not worth it to save a hostname: the demonstration repositories
+              # are cloned through the public address instead, and the one line below is
+              # what makes that address reachable from here.
+              #
+              # `host-gateway` maps the single host's own name to the bridge gateway.
+              # Without it the agent resolves `srv1581779.hstgr.cloud` to the machine's
+              # PUBLIC address and fails to connect to it in two milliseconds: a container
+              # reaching its own host by its public address needs hairpin NAT, which this
+              # provider's network does not do. With it, the request goes straight to the
+              # port Traefik publishes on the host, Traefik routes on the Host header as
+              # usual, and the certificate still matches because the name is unchanged.
+              extraHosts:
+                - "${WORKFLOW_DOMAIN}:host-gateway"
             remoteFs: "/home/jenkins/agent"
             connector:
               attach:
@@ -196,26 +212,27 @@ jobs:
 
   # The two demonstration repositories, hosted on the agency's own Gitea.
   #
-  # Reached at `http://gitea:3000`, the service name on the compose network, rather than at
-  # the public address. The first reason is correctness: Gitea is served under the `/git`
-  # PATH of the single host, not on a `git.` subdomain. The original remote pointed at a
-  # host that has never existed, and the two jobs then indexed zero branches without ever
-  # reporting an error, because a source that finds nothing looks exactly like a repository
-  # with no branches. The second reason is that the internal route needs no certificate and
-  # no round trip through Traefik in order to clone.
+  # Reached at `https://<domaine>/git/...`, the public address, and not at `gitea:3000`.
+  # The internal name would be shorter and needs no certificate, and it is what this file
+  # asked for first; it cannot work, because the build agents are not on the workflow
+  # network, which is `internal: true` by design. See the cloud template above.
   #
-  # And the substitution is written `${WORKFLOW_DOMAIN}` style elsewhere in this file,
-  # never `${System.getenv(…)}`. Configuration as Code expands `${…}` BEFORE the Job DSL
-  # script is compiled, so it replaced the whole `System.getenv` call with an empty string
-  # and produced `https://git./furious-ducks/…`. The Groovy was not wrong; it was never
-  # executed.
+  # Note the PATH. Gitea is served under `/git` on the single host, not on a `git.`
+  # subdomain. The original remote named a host that has never existed, and the two jobs
+  # then indexed zero branches without ever reporting an error, because a source that
+  # finds nothing looks exactly like a repository with no branches.
+  #
+  # And the substitution is written `${WORKFLOW_DOMAIN}`, never `${System.getenv(…)}`.
+  # Configuration as Code expands `${…}` BEFORE the Job DSL script is compiled, so it
+  # replaced the whole `System.getenv` call with an empty string and produced
+  # `https://git./furious-ducks/…`. The Groovy was not wrong; it was never executed.
   - script: >
       multibranchPipelineJob('demo-site-vitrine') {
         description('Site vitrine HTML et CSS. Deuxieme des trois formes de projet, exigence 7.')
         branchSources {
           git {
             id('demo-site-vitrine')
-            remote('http://gitea:3000/furious-ducks/demo-site-vitrine.git')
+            remote('https://${WORKFLOW_DOMAIN}/git/furious-ducks/demo-site-vitrine.git')
             credentialsId('gitea-credentials')
           }
         }
@@ -233,7 +250,7 @@ jobs:
         branchSources {
           git {
             id('demo-app-mobile')
-            remote('http://gitea:3000/furious-ducks/demo-app-mobile.git')
+            remote('https://${WORKFLOW_DOMAIN}/git/furious-ducks/demo-app-mobile.git')
             credentialsId('gitea-credentials')
           }
         }
