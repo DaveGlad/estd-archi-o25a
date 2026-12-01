@@ -192,12 +192,42 @@ jobs:
   - script: >
       multibranchPipelineJob('theetiptop-contest') {
         branchSources {
-          git {
-            id('theetiptop-contest')
-            // The public GitHub repository, which needs no credentials to clone. Gitea
-            // is deployed and waiting for the migration; pointing the job at an empty
-            // instance would give a pipeline with nothing to build.
-            remote('https://github.com/DaveGlad/estd-archi-o25a.git')
+          branchSource {
+            source {
+              git {
+                id('theetiptop-contest')
+                // The public GitHub repository, which needs no credentials to clone.
+                // Gitea is deployed and waiting for the migration; pointing the job at an
+                // empty instance would give a pipeline with nothing to build.
+                remote('https://github.com/DaveGlad/estd-archi-o25a.git')
+
+                // Branches AND tags.
+                //
+                // The short `git { }` form used before carries the default trait set,
+                // which discovers branches only. Everything worked, because everything
+                // tested was a branch, right up until `v1.0.0` was pushed: the tag was
+                // never indexed, so the four stages gated on `buildingTag()`, including
+                // the production deployment, could not run at all. The pipeline had
+                // described a release path nothing could take.
+                //
+                // Spelling the traits out is what makes `gitTagDiscovery` available. It
+                // is also why the longer `branchSource { source { git { } } }` nesting is
+                // here: the shorthand does not accept a traits block.
+                traits {
+                  gitBranchDiscovery()
+                  gitTagDiscovery()
+                }
+              }
+            }
+            // Tags are discovered, NOT built on discovery.
+            //
+            // There is no build strategy below, deliberately. A tag that deploys to
+            // production the moment it reaches the remote means `git push --tags` from a
+            // laptop reaches customers, and the human approval two stages later is the
+            // only thing standing in the way. Releasing is a decision: someone opens the
+            // tag in Jenkins and starts it, then signs the approval. Two gestures for an
+            // action that cannot be undone, on a contest whose codes are already printed
+            // on receipts in customers' pockets.
           }
         }
         factory {
