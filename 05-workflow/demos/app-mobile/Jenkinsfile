@@ -239,12 +239,24 @@ Voir CST D.2, "Gestion des secrets".''') {
       when { anyOf { branch 'develop'; buildingTag() } }
       steps {
         script {
-          if (!nodesByLabel('macos')) {
+          // Asked, not waited for.
+          //
+          // Two earlier shapes of this guard were wrong in different ways. Calling
+          // `nodesByLabel` directly killed the build with `No such DSL method`, because
+          // the step comes from a plugin this controller does not carry. Wrapping
+          // `node('macos')` in a one minute timeout and catching it turned the whole
+          // build ABORTED, which is the status for "a human cancelled this" and reads as
+          // nothing of the sort on a trend.
+          //
+          // `agentMacOsDisponible()` below asks the question and treats "I cannot ask"
+          // as "there is none", which is the safe reading: requesting a node that will
+          // never exist blocks an executor for ever.
+          if (!agentMacOsDisponible()) {
             unstable('''Build iOS NON produit : aucun agent portant le label `macos`.
-La chaine Apple ne tourne pas dans un conteneur Linux, et aucune image Docker ne peut y
-remedier : xcodebuild, le trousseau et la signature exigent macOS. Il faut une machine
-Apple raccordee en agent Jenkins, ce que le VPS de l\'agence ne peut pas fournir.
-Voir CST D.3, "Dimensionnement".''')
+La chaine Apple ne tourne pas dans un conteneur Linux, et aucune image Docker n'y remedie :
+xcodebuild, le trousseau et la signature exigent macOS. Il faut une machine Apple raccordee
+en agent Jenkins, ce que le VPS de l'agence ne peut pas fournir. Voir CST D.3,
+"Dimensionnement".''')
             return
           }
 
@@ -282,9 +294,9 @@ manquent. Il faut `ios-certificate`, `ios-certificate-password` et
             }
             sh 'security delete-keychain build.keychain || true'
             archiveArtifacts artifacts: 'ios/build/*.ipa', fingerprint: true
-            }
-          }
-        }
+            }           // avecCredentialsOuJaune
+          }             // node('macos')
+        }               // script
       }
     }
 
@@ -397,19 +409,42 @@ cette forme de projet jusqu\'au store.'''
 }
 
 /**
+ * Whether a macOS agent is connected.
+ *
+ * `nodesByLabel` is the right step for this and it is the one asked for first. It is not
+ * installed on this controller, and a missing DSL method is a `NoSuchMethodError`, an
+ * Error rather than an Exception, so it is caught as a Throwable here.
+ *
+ * "I cannot ask" returns false, deliberately. The alternative reading, assume an agent is
+ * there and request it, blocks an executor for ever on a node that will never connect.
+ * The caller then reports UNSTABLE with a sentence naming what is missing, which is true
+ * in both cases: either there is no macOS machine, or there is no way to find out, and
+ * neither produces an .ipa.
+ */
+boolean agentMacOsDisponible() {
+  try {
+    return !nodesByLabel('macos').isEmpty()
+  } catch (Throwable indisponible) {
+    echo "Impossible d'interroger les agents macOS : ${indisponible.getClass().getSimpleName()}."
+    return false
+  }
+}
+
+/**
  * Runs a block, and turns a MISSING CREDENTIAL into a yellow build with an explanation.
  *
  * The obvious implementation asks Jenkins whether a credential id exists, through
  * `CredentialsProvider.lookupCredentialsInItemGroup`. The Groovy sandbox refuses it, and
  * rightly so: a pipeline that can enumerate the credential store is a pipeline that can
- * enumerate every client's secrets. Approving the signature would open that for every job
+ * enumerate every client's secrets. Approving that signature would open it for every job
  * on the controller, to fix a cosmetic problem in one.
  *
  * So the block is attempted, and the one exception that means "this credential is not
  * configured" is caught. Matched on the message rather than on the exception class,
- * because the class lives in a plugin and referencing it is a second sandbox approval for
- * no gain. Anything else is re-thrown untouched: a Gradle failure must stay a failure, and
- * swallowing it here is exactly how a pipeline starts reporting yellow for red.
+ * because the class lives in a plugin and referencing it would be a second sandbox
+ * approval for no gain. Anything else is re-thrown untouched: a Gradle failure has to stay
+ * a failure, and swallowing it here is exactly how a pipeline starts reporting yellow for
+ * red.
  */
 void avecCredentialsOuJaune(String explication, Closure corps) {
   try {

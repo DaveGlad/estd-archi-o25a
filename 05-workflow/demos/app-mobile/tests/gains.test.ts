@@ -6,7 +6,7 @@ import {
   partsCoherentes,
   phraseDesChances,
   valeurTotaleDuLot,
-} from '../src/domaine/gains.js';
+} from '../src/domaine/gains.ts';
 
 describe('table des gains', () => {
   it('somme exactement a cent pour cent', () => {

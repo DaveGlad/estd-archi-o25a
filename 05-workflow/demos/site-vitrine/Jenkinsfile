@@ -99,9 +99,15 @@ pipeline {
             // malformed tag and production. The accessibility rules are part of the same
             // run: labels, heading order, alternative text, which is how the RGAA level
             // the legal notice claims stays true after the page it describes changes.
+            // `stylish` on stdout for whoever reads the build, `checkstyle` to a file for
+            // the record. NOT `junit`: html-validate has no such formatter, and asking for
+            // one made the stage die on `No formatter named "junit"` after the validation
+            // itself had passed. The directory is passed as an argument rather than a
+            // `src/**/*.html` glob, which `sh` expands itself and mangles before
+            // html-validate ever sees it.
             sh '''
-              mkdir -p reports/junit
-              npx html-validate "src/**/*.html" --formatter junit > reports/junit/html-validate.xml
+              mkdir -p reports
+              npx html-validate src --formatter=stylish,checkstyle=reports/html-validate.xml
             '''
           }
         }
@@ -117,11 +123,27 @@ pipeline {
           steps {
             // A brochure site is mostly links, and a dead one is the defect a client
             // notices before the agency does.
+            // `--format JSON`, and NO `--silent`.
+            //
+            // linkinator accepts only TEXT, JSON and CSV, so the `junit` asked for here
+            // first was refused outright. The second attempt added `--silent` back
+            // alongside JSON, and that combination is worse than an error: it reports
+            // `"passed": true` over a list of ZERO links, because silent suppresses the
+            // crawl output the JSON is built from. A gate that announces success having
+            // checked nothing is the one failure mode a gate must not have.
+            //
+            // The canonical domain is skipped: it is the production address, which is not
+            // registered yet, exactly like the registry domain on the client project.
             sh '''
-              mkdir -p reports/junit
-              npx linkinator ./dist --recurse --silent \
+              mkdir -p reports
+              npx linkinator ./dist --recurse \
                 --skip "^https://furious-ducks\\.fr" \
-                --format junit > reports/junit/links.xml
+                --format JSON > reports/links.json
+              node -e "
+                const r = require('./reports/links.json');
+                console.log('  ' + r.links.length + ' liens verifies, etat ' + (r.passed ? 'ok' : 'ECHEC'));
+                if (r.links.length === 0) { console.error('aucun lien analyse : le rapport ne vaut rien'); process.exit(1); }
+              "
             '''
           }
         }
@@ -141,7 +163,18 @@ pipeline {
             // three page static site what `scripts/budget.mjs` measures exactly. The day
             // this project gets a staging URL, Lighthouse CI replaces this stage and the
             // threshold moves with it.
-            sh 'node scripts/budget.mjs | tee reports/budget.txt'
+            // `mkdir -p reports` here too, and not only in the sibling stages.
+            //
+            // The three stages of this block run in PARALLEL and share one workspace. This
+            // one wrote `reports/budget.txt` while relying on another stage to have
+            // created the directory, which held right up until the scheduler ran this one
+            // first: `tee: reports/budget.txt: No such file or directory`, on a build where
+            // nothing else had changed. An ordering dependency between stages declared
+            // parallel is a defect even when it usually works.
+            sh '''
+              mkdir -p reports
+              node scripts/budget.mjs | tee reports/budget.txt
+            '''
           }
         }
       }
@@ -153,11 +186,22 @@ pipeline {
         // nginx:alpine serving `dist`, nothing else. No runtime, no interpreter, nothing
         // to patch monthly, which is the right answer for a static site and the reason
         // this shape deploys in seconds.
-        sh '''
-          docker build \
-            --build-arg GIT_COMMIT="$TAG" \
-            -t "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" .
-        '''
+        //
+        // `retry(2)`, and it is not papering over a flaky build. Docker Hub rate-limits
+        // anonymous pulls per address, and every build on this host shares one address,
+        // so a base image that is not yet in the local cache occasionally comes back with
+        // `failed to fetch anonymous token`. That is exactly what happened on build 4:
+        // the three quality gates passed and the build died fetching nginx. One retry
+        // after a pause costs seconds and removes a failure that says nothing about the
+        // code. A SECOND failure is reported, because two in a row is no longer the hub
+        // having a bad minute.
+        retry(2) {
+          sh '''
+            docker build \
+              --build-arg GIT_COMMIT="$TAG" \
+              -t "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" .
+          '''
+        }
       }
     }
 
@@ -197,37 +241,49 @@ pipeline {
     stage('Deploy to dev') {
       when { branch 'develop' }
       steps {
-        sh './scripts/deploy.sh dev "$TAG"'
+        // The credentials again, because the push stage logged out.
+        //
+        // `deploy.sh` pulls the image rather than using whatever happens to sit in the
+        // local daemon, and the registry is private, so without this the deployment dies
+        // on `pull access denied` one stage after pushing successfully to that same
+        // registry. The client project hit this first and is fixed the same way.
+        //
+        // Pulling rather than reusing the local copy is deliberate: it is what makes the
+        // script work from any host, and what proves the image really reached the
+        // registry rather than only the build agent's daemon.
+        withCredentials([usernamePassword(credentialsId: 'registry-credentials',
+                                          usernameVariable: 'REGISTRY_USER',
+                                          passwordVariable: 'REGISTRY_PASSWORD')]) {
+          sh './scripts/deploy.sh dev "$TAG"'
+        }
       }
     }
 
     stage('Smoke test on dev') {
       when { branch 'develop' }
       steps {
-        // Four assertions against the deployed container, not against `dist`. They are the
-        // difference between "the files were built" and "the site is serving": the second
-        // one is what the client cares about, and the only one the Nginx configuration can
-        // break.
+        // Six assertions against the DEPLOYED container, written in `scripts/fumee-dev.mjs`
+        // so a developer can run them by hand against any environment.
+        //
+        // Three things about how it is invoked, each one learned the hard way.
+        //
+        // `--network host`, because this agent is itself a container and its `127.0.0.1`
+        // is not the host's: the site is published on the HOST's loopback, so a request
+        // from the agent reaches nothing and reports a failure on a deployment that
+        // worked. The client project's warm-up step hit the same wall.
+        //
+        // `--volumes-from` and `-w "$PWD"`, because the new container needs to see this
+        // workspace in order to run the script in it. The agent's filesystem is a volume
+        // the host daemon knows about, and this is how it is handed over.
+        //
+        // And Node rather than curl: `furious-ducks/node-ci:1` is the image already on
+        // the host, and it carries no curl, which the previous version of this stage
+        // found out as `sh: curl: not found` two stages after the site was online.
         sh '''
-          base=http://127.0.0.1:3300
-
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/")
-          [ "$code" = "200" ] || { echo "accueil : $code"; exit 1; }
-
-          # Clean URL, served by try_files without the extension.
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/mentions-legales")
-          [ "$code" = "200" ] || { echo "URL propre : $code"; exit 1; }
-
-          # A missing page must be our own 404 document, not Nginx's, which names its version.
-          curl -s "$base/page-qui-nexiste-pas" | grep -q "Cette page n'existe pas" \
-            || { echo "la page 404 du site n'est pas servie"; exit 1; }
-
-          # The build identity travels with the response, which is what makes an incident
-          # start with a fact rather than with a guess at a container tag.
-          served=$(curl -sI "$base/" | tr -d '\\r' | sed -n 's/^X-Build-Commit: //p')
-          [ "$served" = "$TAG" ] || { echo "en ligne : $served, attendu $TAG"; exit 1; }
-
-          echo "  les quatre verifications passent, commit $served en ligne"
+          docker run --rm --network host \
+            --volumes-from "$(hostname)" -w "$PWD" \
+            furious-ducks/node-ci:1 \
+            node scripts/fumee-dev.mjs http://127.0.0.1:3300 "$TAG"
         '''
       }
     }
@@ -258,7 +314,11 @@ pipeline {
       // No `node('docker')` wrapper here. The pipeline has a global agent, so this block
       // already runs in the workspace that holds the reports; allocating a second node
       // would land on an empty directory and archive nothing, while reporting success.
-      junit allowEmptyResults: true, testResults: 'reports/junit/*.xml'
+      //
+      // No `junit` step either. This project has no test suite: its gates are a validator,
+      // a link checker and a weight budget, and each one signals through its exit code.
+      // Publishing an empty JUnit result would put a "0 tests" line on every build, which
+      // reads as "the tests were not run" to anyone glancing at the trend.
       archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true, fingerprint: false
     }
     cleanup {

@@ -9,7 +9,7 @@ import {
   normaliser,
   pourAffichage,
   valider,
-} from '../src/domaine/code.js';
+} from '../src/domaine/code.ts';
 
 describe('normalisation de la saisie', () => {
   it('met en majuscules et retire les separateurs', () => {

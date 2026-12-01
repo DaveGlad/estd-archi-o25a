@@ -41,6 +41,11 @@ services:
       # username, three stages after the images were built and scanned.
       REGISTRY_USER: ${REGISTRY_USER}
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD}
+      # The Gitea service account the two demonstration jobs clone with. A READ-ONLY token
+      # on a dedicated user, never the administrator: Jenkins clones, and has no reason to
+      # be able to push, to delete a branch or to create a repository.
+      GITEA_CI_USER: ${GITEA_CI_USER:-jenkins-ci}
+      GITEA_CI_TOKEN: ${GITEA_CI_TOKEN}
     labels: !override
       traefik.enable: 'true'
       traefik.docker.network: ${EDGE_NETWORK:-edge}

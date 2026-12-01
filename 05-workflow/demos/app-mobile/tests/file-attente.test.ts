@@ -5,7 +5,7 @@ import {
   FileDAttente,
   type Reponse,
   TENTATIVES_MAX,
-} from '../src/domaine/file-attente.js';
+} from '../src/domaine/file-attente.ts';
 
 /**
  * A controllable clock and a controllable network.

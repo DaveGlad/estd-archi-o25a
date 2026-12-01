@@ -4,11 +4,17 @@
 # interpreter to patch and no dependency that can be exploited, so the monthly security
 # work on it comes down to rebuilding on a newer nginx:alpine.
 #
-# A `.template` rather than a `.conf`: the official image runs envsubst over everything in
-# /etc/nginx/templates at startup, which is how ${BUILD_COMMIT} below becomes the commit
-# the image was built from. NGINX_ENVSUBST_FILTER in the Dockerfile restricts the
-# substitution to that one name, otherwise envsubst would also eat $uri and $host and the
-# server would refuse to start.
+# A `.template` because __BUILD_COMMIT__ below is substituted when the IMAGE is built, not
+# when the container starts. The official entrypoint can do it at start up, and that is
+# the documented route, but it needs to write into /etc/nginx/conf.d and the container
+# runs with a read-only root filesystem. Doing it at build time leaves nothing to write.
+#
+# The placeholder is `__BUILD_COMMIT__` and not `${BUILD_COMMIT}` on purpose. The dollar
+# form is shell syntax: inside the Dockerfile's RUN it was expanded to an empty string by
+# /bin/sh before `sed` ever saw it, so the substitution matched nothing and the build
+# failed on the guard that checks the commit actually landed. A marker that no shell
+# recognises cannot be eaten on the way. `$uri` and `$host` below are untouched either
+# way, since `sed` is told to replace one exact string.
 
 server {
     listen       8080;
@@ -20,7 +26,7 @@ server {
     # The identity of the build that is online. `curl -I` answers which commit is serving,
     # which is the question asked first during an incident and otherwise answered by
     # guessing at a container tag.
-    add_header X-Build-Commit "${BUILD_COMMIT}" always;
+    add_header X-Build-Commit "__BUILD_COMMIT__" always;
 
     # Serve the .br and .gz written at build time instead of compressing per request. The
     # work was done once, at the highest quality setting, which per-request compression

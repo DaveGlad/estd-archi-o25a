@@ -86,6 +86,16 @@ jenkins:
                 # secret and the till API keys. Read-only: a pipeline deploys, it does
                 # not rewrite the environment it deploys into.
                 - "type=bind,source=/etc/theetiptop/env,destination=/etc/theetiptop/env,readonly"
+              # Attached to the workflow network, so the agent resolves `gitea`,
+              # `registry` and the other service names exactly as the controller does.
+              #
+              # Without it the agent lands on the default bridge, where those names mean
+              # nothing, and the symptom is confusing in a specific way: branch indexing
+              # SUCCEEDS, because the controller lists the branches, and the clone then
+              # fails with "Could not resolve host: gitea", because the agent is the one
+              # that fetches them. Two containers doing two halves of one job, and only
+              # the second half is on the wrong network.
+              network: "furious-ducks-workflow_workflow"
             remoteFs: "/home/jenkins/agent"
             connector:
               attach:
@@ -109,6 +119,20 @@ credentials:
               password: "${REGISTRY_PASSWORD}"
               description: "Registry d'images auto-hébergé"
 
+          # Gitea, for the two demonstration repositories, which are private.
+          #
+          # A dedicated service account carrying a READ-ONLY token, not the administrator.
+          # Jenkins clones; it has no reason to be able to push, to delete a branch or to
+          # create a repository. The day this controller is compromised, the blast radius
+          # is "someone can read two demonstration projects" rather than "someone owns the
+          # agency's source".
+          - usernamePassword:
+              scope: GLOBAL
+              id: gitea-credentials
+              username: "${GITEA_CI_USER}"
+              password: "${GITEA_CI_TOKEN}"
+              description: "Gitea, compte de service en lecture seule"
+
 security:
   queueItemAuthenticator:
     authenticators:
@@ -117,7 +141,13 @@ security:
 
 unclassified:
   location:
-    url: "https://ci.${WORKFLOW_DOMAIN}/"
+    # The PATH, not a subdomain. Traefik routes this controller on
+    # `Host(single-host) && PathPrefix(/ci)`, and `ci.<domaine>` resolves nowhere. Every
+    # notification link pointed at a dead host, and the Jenkins CLI refused its own
+    # requests with "Unexpected request origin (check your reverse proxy settings)",
+    # because the origin it derives from this value did not match the one it was reached
+    # on. One wrong line, two symptoms that look unrelated.
+    url: "https://${WORKFLOW_DOMAIN}/ci/"
     # Build notifications link back here. An absolute URL that is wrong sends everyone to a
     # dead page from every failure email.
     adminAddress: "ci@${WORKFLOW_DOMAIN}"
@@ -164,30 +194,53 @@ jobs:
         }
       }
 
+  # The two demonstration repositories, hosted on the agency's own Gitea.
+  #
+  # Reached at `http://gitea:3000`, the service name on the compose network, rather than at
+  # the public address. The first reason is correctness: Gitea is served under the `/git`
+  # PATH of the single host, not on a `git.` subdomain. The original remote pointed at a
+  # host that has never existed, and the two jobs then indexed zero branches without ever
+  # reporting an error, because a source that finds nothing looks exactly like a repository
+  # with no branches. The second reason is that the internal route needs no certificate and
+  # no round trip through Traefik in order to clone.
+  #
+  # And the substitution is written `${WORKFLOW_DOMAIN}` style elsewhere in this file,
+  # never `${System.getenv(…)}`. Configuration as Code expands `${…}` BEFORE the Job DSL
+  # script is compiled, so it replaced the whole `System.getenv` call with an empty string
+  # and produced `https://git./furious-ducks/…`. The Groovy was not wrong; it was never
+  # executed.
   - script: >
       multibranchPipelineJob('demo-site-vitrine') {
+        description('Site vitrine HTML et CSS. Deuxieme des trois formes de projet, exigence 7.')
         branchSources {
           git {
             id('demo-site-vitrine')
-            remote("https://git.${System.getenv('WORKFLOW_DOMAIN')}/furious-ducks/demo-site-vitrine.git")
+            remote('http://gitea:3000/furious-ducks/demo-site-vitrine.git')
             credentialsId('gitea-credentials')
           }
         }
         factory {
           workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
         }
       }
 
   - script: >
       multibranchPipelineJob('demo-app-mobile') {
+        description('Application mobile hybride. Troisieme des trois formes de projet, exigence 7.')
         branchSources {
           git {
             id('demo-app-mobile')
-            remote("https://git.${System.getenv('WORKFLOW_DOMAIN')}/furious-ducks/demo-app-mobile.git")
+            remote('http://gitea:3000/furious-ducks/demo-app-mobile.git')
             credentialsId('gitea-credentials')
           }
         }
         factory {
           workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
         }
       }
