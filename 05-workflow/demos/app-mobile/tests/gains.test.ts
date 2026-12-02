@@ -34,6 +34,7 @@ describe('table des gains', () => {
 describe('lecture par niveau', () => {
   it('rend le gain demande', () => {
     expect(gainDe('coffret-69').valeur).toBe(69);
+    expect(gainDe('infuseur').valeur).toBe(12);
   });
 
   it('echoue bruyamment sur un niveau inconnu', () => {
@@ -59,9 +60,10 @@ describe('phrase des chances', () => {
 
 describe('valeur du lot', () => {
   it('se calcule sur le nombre de codes du concours', () => {
-    // 500 000 codes, la repartition deposee, les valeurs de vente au detail.
+    // 500 000 codes, la repartition deposee, et les valeurs de vente au detail telles
+    // qu elles figurent dans contest-rules.ts du monorepo client : 12, 18, 24, 39, 69.
     const attendu =
-      300_000 * 9 + 100_000 * 14 + 50_000 * 18 + 30_000 * 39 + 20_000 * 69;
+      300_000 * 12 + 100_000 * 18 + 50_000 * 24 + 30_000 * 39 + 20_000 * 69;
 
     expect(valeurTotaleDuLot(500_000)).toBe(attendu);
   });
