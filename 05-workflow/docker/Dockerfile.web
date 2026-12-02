@@ -51,7 +51,22 @@ RUN npx nx build @theetiptop-contest/web
 # ------------------------------------------------------------------------- runtime
 FROM node:24-alpine AS runtime
 
-RUN apk add --no-cache dumb-init
+# The base image's own packages, brought up to date, then `dumb-init`.
+#
+# `node:24-alpine` is rebuilt when Node moves, not when Alpine publishes a security fix,
+# so a freshly pulled copy can already carry vulnerabilities that upstream has patched.
+# The scan stage blocked the v1.0.1 release on seven HIGH findings in busybox, all with a
+# fix available, on images that had passed the same scan the day before: the only thing
+# that changed was Trivy's database. That is the gate doing its job, and the answer is to
+# take the fixes rather than to lower the threshold.
+#
+# It costs byte-for-byte reproducibility: two builds of one commit a month apart no longer
+# produce the same layer. For a runtime image that is the right way round. The application
+# code is pinned by the lock file and by the commit; the base is somebody else's security
+# surface, and shipping a known hole to keep a hash stable is the wrong trade.
+#
+# `dumb-init` so SIGTERM reaches Node.
+RUN apk --no-cache upgrade && apk add --no-cache dumb-init
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
