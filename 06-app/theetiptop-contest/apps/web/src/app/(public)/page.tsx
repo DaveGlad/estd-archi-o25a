@@ -212,6 +212,65 @@ export default async function HomePage() {
             }
           />
 
+          {/*
+            La photographie de la dotation.
+            =============================
+
+            Présentée en carré et non recadrée en bandeau. La composition est carrée, le
+            coffret occupe le haut du cadre et les cinq thés le bas : un recadrage large
+            couperait l'un ou l'autre. Un visuel tronqué sur la page d'accueil est le
+            premier défaut qu'un visiteur voit, et le dernier qu'une équipe remarque.
+
+            Trois formats dans l'ordre où un navigateur doit les préférer, produits par
+            `tools/build-images.mjs`. L'AVIF pèse 18 ko contre 2,4 Mo pour l'original.
+
+            `loading="lazy"` parce que ce bloc est sous la ligne de flottaison : il ne doit
+            pas retarder le rendu du héros, qui est ce que le visiteur juge.
+
+            Une seule photographie ici, et c'est délibéré. Les cinq lots n'en ont pas
+            chacun une : deux des visuels fournis portent encore la marque d'un concurrent,
+            et l'infuseur, qui représente 60 % des tickets, n'a aucune image. Illustrer
+            deux cartes sur cinq donnerait une grille qui a l'air cassée.
+          */}
+          <figure className="mt-12 grid items-center gap-10 lg:grid-cols-[minmax(0,560px)_1fr]">
+            <picture>
+              <source
+                type="image/avif"
+                srcSet="/produits/coffret-decouverte-cinq-thes-560.avif 560w, /produits/coffret-decouverte-cinq-thes-1120.avif 1120w"
+                sizes="(min-width: 1024px) 560px, 100vw"
+              />
+              <source
+                type="image/webp"
+                srcSet="/produits/coffret-decouverte-cinq-thes-560.webp 560w, /produits/coffret-decouverte-cinq-thes-1120.webp 1120w"
+                sizes="(min-width: 1024px) 560px, 100vw"
+              />
+              <img
+                src="/produits/coffret-decouverte-cinq-thes-560.jpg"
+                srcSet="/produits/coffret-decouverte-cinq-thes-560.jpg 560w, /produits/coffret-decouverte-cinq-thes-1120.jpg 1120w"
+                sizes="(min-width: 1024px) 560px, 100vw"
+                width={560}
+                height={560}
+                loading="lazy"
+                decoding="async"
+                alt="Le coffret Collection Découverte posé devant ses cinq thés : Thé des Cimes, Earl Grey Impérial, Infusion du Verger, Thé Noir Mystique et Cassis Menthe."
+                className="w-full rounded-xl border border-border"
+              />
+            </picture>
+
+            <figcaption className="text-[17px] leading-[1.6] text-fg-muted">
+              <Eyebrow>Le coffret découverte</Eyebrow>
+              <p className="mt-4 max-w-[48ch]">
+                Cinq thés et infusions choisis dans nos mélanges maison, présentés dans un
+                coffret en bois. C&apos;est l&apos;un des deux coffrets du jeu, et il est
+                attribué à 6 % des codes, soit trente mille gagnants.
+              </p>
+              <p className="mt-4 max-w-[48ch]">
+                Tous nos thés sont assemblés à la main dans notre atelier, et certifiés
+                issus de l&apos;agriculture biologique.
+              </p>
+            </figcaption>
+          </figure>
+
           <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {ticketPrizes.map((prize) => (
               <li key={prize.id}>
