@@ -47,14 +47,19 @@ pipeline {
     // moves back to registry.wk-archi-… the day that domain is bought.
     REGISTRY          = 'srv1581779.hstgr.cloud'
     IMAGE_NAMESPACE   = 'theetiptop'
-    // The commit, never `latest`. A deployed artefact has to be identifiable and
-    // reversible, CST D.2, "Versionnement des images".
+    // TAG is NOT defined here, and that is the fix rather than an oversight.
     //
-    // `env.GIT_COMMIT` is not populated at this point in a multibranch job, so the
-    // fallback was silently winning and every build pushed the same `dev` tag, exactly
-    // the moving tag this is meant to avoid. The checkout step records the real commit in
-    // `COMMIT_SHA`, and the build number keeps the two apart if a commit is rebuilt.
-    TAG               = "${env.GIT_COMMIT ?: 'b' + env.BUILD_NUMBER}".take(12)
+    // It used to read `"${env.GIT_COMMIT ?: 'b' + env.BUILD_NUMBER}".take(12)`, with a
+    // comment explaining that the Checkout stage overrides it with the real commit.
+    // It does not. A value declared in `environment { }` wins over any later
+    // `env.TAG = …` from a script step, so the override never took, `skipDefaultCheckout`
+    // left GIT_COMMIT empty, and the fallback won EVERY time. Every image this pipeline
+    // has ever pushed is tagged `b<numéro de build>`: `b40` from develop, `b1` from the
+    // v1.0.0 release. Two build numbers that restart per branch, in one shared registry
+    // namespace, which is precisely the moving tag the comment claimed to avoid, and it
+    // was claimed in a file nobody re-read because the builds were green.
+    //
+    // The tag is set once, in Checkout, from what actually identifies the artefact.
     NX_BASE           = 'origin/develop'
     // Self-hosted build cache on a persistent volume. No hosted cache service: that would
     // breach requirement n° 6 (open source only) and add an external dependency.
@@ -76,7 +81,17 @@ pipeline {
             extensions: [[$class: 'CloneOption', shallow: false, noTags: false]],
             userRemoteConfigs: scm.userRemoteConfigs
           )
-          env.TAG = scmVars.GIT_COMMIT.take(12)
+          // The identity of the artefact, decided here and nowhere else.
+          //
+          // On a TAG build the version IS the identity: `v1.0.0` is what was announced,
+          // what the release notes name, and what somebody will ask to roll back to at
+          // three in the morning. An image called `b1` answers none of those questions,
+          // and `b1` is what the first production release actually shipped, because the
+          // `environment { }` block used to define TAG and quietly won over this line.
+          //
+          // On a branch build the commit is the identity, read from the checkout rather
+          // than from `env.GIT_COMMIT`, which `skipDefaultCheckout(true)` leaves empty.
+          env.TAG = env.TAG_NAME ?: scmVars.GIT_COMMIT.take(12)
           echo "Artefacts tagged ${env.TAG}"
         }
       }
@@ -282,13 +297,29 @@ pipeline {
             // One host for the three applications is also what makes the session work: the
             // cookie the API sets on `127.0.0.1` is sent back by the site, because a cookie
             // is scoped by host and ignores the port.
+            // Production is addressed by the host that EXISTS, not by the one reserved.
+            //
+            // `api.dsp5-archi-o25a-15m-g3.fr` and `dsp5-archi-o25a-15m-g3.fr` are the
+            // names the agency will use the day the domain is bought. Neither resolves
+            // today, and the first production deployment through this pipeline proved the
+            // paragraph above true ON PRODUCTION: every page returned 200, because
+            // Next.js renders them on the server, while the browser bundle carried
+            // `https://api.dsp5-…` and every client-side call went to a name that does
+            // not exist. A site nobody can sign in to, a code nobody can play, and a
+            // green pipeline above it.
+            //
+            // The API is published on the single host, on the SAME ORIGIN as the site:
+            // Traefik routes `/v1`, `/api/auth`, `/docs` and `/health` to it. Same origin
+            // is also what makes the session work with no cookie-domain juggling at all.
+            // These two lines move back to the real domain the day it resolves, together
+            // with the registry hostname a few lines above.
             def apiUrl = [
-              prod: 'https://api.dsp5-archi-o25a-15m-g3.fr',
+              prod: 'https://srv1581779.hstgr.cloud',
               dev: 'http://127.0.0.1:3133',
               preprod: 'http://127.0.0.1:3233',
             ][envName]
             def siteUrl = [
-              prod: 'https://dsp5-archi-o25a-15m-g3.fr',
+              prod: 'https://srv1581779.hstgr.cloud',
               dev: 'http://127.0.0.1:3100',
               preprod: 'http://127.0.0.1:3200',
             ][envName]
