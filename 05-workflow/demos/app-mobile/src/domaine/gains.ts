@@ -5,6 +5,13 @@
  * 500 000 codes. It is reproduced here for ONE purpose, displaying the odds honestly in
  * the rules screen, and for no other.
  *
+ * The labels and the values are copied from `packages/shared/src/lib/contest-rules.ts` in
+ * the client's monorepo, which is the reference. The first version of this file carried
+ * invented values, 9, 14 and 18 euros, which looked plausible and were simply wrong: the
+ * contest declares 12, 18 and 24. A companion application that announces a different
+ * prize value from the site is a companion application that creates a dispute at the
+ * counter, and nothing in it would have caught the difference.
+ *
  * What this file deliberately does NOT do: decide what a code won. That answer comes from
  * the server and only from the server. A client that computed its own result could be
  * made to show any prize at all by anyone willing to read the bundle, and a contest whose
@@ -27,40 +34,55 @@ export interface Gain {
 export const GAINS: readonly Gain[] = [
   {
     niveau: 'infuseur',
-    libelle: 'Un infuseur a the',
+    libelle: 'Un infuseur à thé',
     part: 60,
-    valeur: 9,
+    valeur: 12,
     retrait: 'boutique',
   },
   {
     niveau: 'the-detox',
-    libelle: 'Une boite de 100 g de the detox',
+    libelle: 'Une boîte de 100 g de thé détox ou d’infusion',
     part: 20,
-    valeur: 14,
-    retrait: 'boutique',
-  },
-  {
-    niveau: 'the-signature',
-    libelle: 'Une boite de 100 g de the signature',
-    part: 10,
     valeur: 18,
     retrait: 'boutique',
   },
   {
+    niveau: 'the-signature',
+    libelle: 'Une boîte de 100 g de thé signature',
+    part: 10,
+    valeur: 24,
+    retrait: 'boutique',
+  },
+  {
     niveau: 'coffret-39',
-    libelle: 'Un coffret decouverte a 39 euros',
+    libelle: 'Un coffret découverte à 39 €',
     part: 6,
     valeur: 39,
     retrait: 'livraison',
   },
   {
     niveau: 'coffret-69',
-    libelle: 'Un coffret prestige a 69 euros',
+    libelle: 'Un coffret découverte à 69 €',
     part: 4,
     valeur: 69,
     retrait: 'livraison',
   },
 ] as const;
+
+/**
+ * The grand prize, drawn at closing and attached to no code.
+ *
+ * Kept apart from the table above rather than added as a sixth entry, because it does not
+ * belong to the same thing: the five levels divide 500 000 codes between them and sum to
+ * 100 %, while this one is drawn once among all participants. Putting it in the array
+ * would break the only invariant the table has.
+ */
+export const GROS_LOT = {
+  libelle: 'Une année de thé',
+  valeur: 360,
+  description:
+    'Tiré au sort parmi tous les participants à la clôture du jeu, sous le contrôle de notre huissier.',
+} as const;
 
 /** Index by level, so a screen never searches the array by hand. */
 const PAR_NIVEAU = new Map(GAINS.map((gain) => [gain.niveau, gain]));
