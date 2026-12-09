@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { Fraunces, Inter } from 'next/font/google';
 import './global.css';
 
+import { RevealObserver } from '../components/motion/reveal-observer';
+
 import { SITE_URL } from '../lib/site-url';
 
 const inter = Inter({
@@ -35,17 +37,46 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr" className={`${inter.variable} ${fraunces.variable}`}>
+    // `suppressHydrationWarning` sur <html>, et nulle part ailleurs.
+    //
+    // Le script bloquant du <head> pose `data-theme` et `data-motion` sur cet element
+    // AVANT la premiere peinture, donc avant l hydratation. Le serveur ne peut pas
+    // connaitre ces valeurs : elles viennent du stockage local et d une requete media.
+    // React compare alors un attribut qu il n a pas rendu et signale une divergence.
+    //
+    // L attribut dit a React d ignorer la difference sur CE NOEUD seulement, pas sur ses
+    // enfants. Ce n est pas un baillon pose sur un vrai bug : c est le cas exact pour
+    // lequel il existe, un attribut volontairement modifie avant l hydratation.
+    //
+    // L alternative, poser le theme apres l hydratation, rend la page en clair puis
+    // bascule en sombre sous les yeux du lecteur a chaque chargement.
+    <html
+      lang="fr"
+      suppressHydrationWarning
+      className={`${inter.variable} ${fraunces.variable}`}
+    >
       <head>
-        {/* Applique le thème choisi avant le premier rendu, sans quoi
-            l'utilisateur en thème sombre voit un éclair de fond clair. */}
+        {/* Deux décisions prises avant le premier rendu, dans le même script bloquant.
+
+            Le thème, sans quoi l'utilisateur en sombre voit un éclair de fond clair.
+
+            Et l'autorisation d'animer. `data-motion` commande l'état caché des
+            révélations : tant qu'il est absent, `.reveal` ne fait rien et la page
+            s'affiche entière. Posé ici plutôt que dans un composant client, parce qu'un
+            attribut posé après la première peinture laisserait voir le contenu puis le
+            cacherait, ce qui est pire que pas d'animation du tout. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}`,
+            __html:
+              `try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}` +
+              `try{if(matchMedia('(prefers-reduced-motion: no-preference)').matches)document.documentElement.dataset.motion='ok'}catch(e){}`,
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <RevealObserver />
+      </body>
     </html>
   );
 }

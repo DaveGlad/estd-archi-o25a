@@ -98,8 +98,16 @@ export function createAuth(prisma: PrismaService, config: AppConfig) {
       window: 60,
       max: 100,
       customRules: {
-        '/sign-in/email': { window: 60, max: 10 },
-        '/sign-up/email': { window: 60, max: 5 },
+        // Les deux premiers plafonds viennent de la configuration, et leurs valeurs par
+        // défaut sont celles écrites ici auparavant. Codés en dur, ils étranglaient la
+        // suite fonctionnelle, qui se connecte à chaque test depuis une seule adresse :
+        // quatorze tentatives sur quatorze repartaient en 429, et les tests qui tombaient
+        // changeaient d'un passage à l'autre selon la vitesse de la machine.
+        //
+        // Un plafond qu'on ne peut pas relever pour un environnement de test finit par
+        // être relevé pour tout le monde, ou par faire ignorer la suite.
+        '/sign-in/email': { window: 60, max: config.auth.rateLimit.signIn },
+        '/sign-up/email': { window: 60, max: config.auth.rateLimit.signUp },
         '/forget-password': { window: 300, max: 3 },
       },
     },

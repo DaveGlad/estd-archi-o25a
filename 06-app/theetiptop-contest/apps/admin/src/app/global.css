@@ -4,6 +4,14 @@
    separate application but the same product: the brand is defined once, in packages/ui. */
 @import '../../../../packages/ui/src/styles/theme.css';
 
+/* Mouvement : jetons de durée et d'accélération, révélations au défilement,
+   micro-interactions et transitions de page.
+
+   Importé ici et non depuis theme.css : une règle @import doit précéder toute autre
+   règle de la feuille, et theme.css se termine par des couches. Placée à la fin elle
+   est simplement ignorée par le navigateur, sans erreur. */
+@import '../../../../packages/ui/src/styles/motion.css';
+
 /* Tailwind only scans the application by default; without this it would miss every
    class used inside the shared component package. */
 @source '../../../../packages/ui/src';

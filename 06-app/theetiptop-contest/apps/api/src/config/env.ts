@@ -9,6 +9,23 @@
 
 import { z } from 'zod';
 
+/**
+ * Un entier positif, où une variable VIDE vaut le défaut plutôt qu'une erreur.
+ *
+ * `z.coerce.number()` convertit `''` en `0`, que `.positive()` refuse, et le service
+ * refuse alors de démarrer sur une variable que le compose a simplement laissée vide.
+ * C'est le même piège que `AUTH_SECURE_COOKIES` plus bas : un `${VAR:-}` dans un fichier
+ * compose produit une chaîne vide, pas une absence.
+ */
+function videVautDefaut(defaut: number) {
+  return z
+    .preprocess(
+      (valeur) => (valeur === '' ? undefined : valeur),
+      z.coerce.number().int().positive().optional(),
+    )
+    .transform((valeur) => valeur ?? defaut);
+}
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3333),
@@ -92,6 +109,23 @@ const EnvSchema = z.object({
    * Deliberately not disablable. There is no value that turns the limiter off, so a
    * misconfigured environment degrades to a loose limit rather than to none.
    */
+  /**
+   * Plafonds d'authentification, par adresse et par minute.
+   *
+   * Réglables, et les valeurs par défaut sont celles de la production. Ils étaient écrits
+   * en dur, ce qui a un effet qu'on ne voit qu'en lançant la suite fonctionnelle : elle
+   * se connecte à chaque test depuis une seule adresse, dépasse dix connexions par
+   * minute, et reçoit des 429. Mesuré, quatorze tentatives sur quatorze refusées. Les
+   * échecs changeaient d'un passage à l'autre selon la vitesse de la machine, ce qui est
+   * la pire forme d'échec : il ressemble à un défaut de l'application.
+   *
+   * Les relever là où la suite tourne n'affaiblit rien en production, où la valeur par
+   * défaut s'applique. C'est déjà le motif retenu pour les limites de participation
+   * ci-dessous, que `dev:api:perf` relève pour les tests de charge.
+   */
+  AUTH_RATE_LIMIT_SIGN_IN: videVautDefaut(10),
+  AUTH_RATE_LIMIT_SIGN_UP: videVautDefaut(5),
+
   PARTICIPATION_RATE_LIMIT_USER: z.coerce.number().int().positive().default(10),
   PARTICIPATION_RATE_LIMIT_USER_WINDOW_SECONDS: z.coerce.number().int().positive().default(600),
   PARTICIPATION_RATE_LIMIT_IP: z.coerce.number().int().positive().default(40),
@@ -124,6 +158,8 @@ export interface AppConfig {
     secureCookies: boolean;
     google: { clientId: string; clientSecret: string } | null;
     facebook: { clientId: string; clientSecret: string } | null;
+    /** Tentatives par adresse et par minute. Les défauts sont les valeurs de production. */
+    rateLimit: { signIn: number; signUp: number };
   };
   security: {
     ipHashSalt: string;
@@ -195,6 +231,10 @@ export function loadConfig(): AppConfig {
         env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET
           ? { clientId: env.FACEBOOK_CLIENT_ID, clientSecret: env.FACEBOOK_CLIENT_SECRET }
           : null,
+      rateLimit: {
+        signIn: env.AUTH_RATE_LIMIT_SIGN_IN,
+        signUp: env.AUTH_RATE_LIMIT_SIGN_UP,
+      },
     },
     security: {
       ipHashSalt: env.IP_HASH_SALT,

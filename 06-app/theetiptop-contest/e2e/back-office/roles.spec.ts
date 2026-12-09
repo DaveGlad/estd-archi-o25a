@@ -154,18 +154,60 @@ test.describe('store employee: handing a prize over', () => {
 });
 
 test.describe('grand prize draw', () => {
-  test('the draw is refused while the contest is still open, with the reason', async ({ page }) => {
+  test('the draw screen reflects the state of the contest, whichever it is', async ({
+    page,
+    request,
+  }) => {
+    // Read from the contest, never from the calendar in the test.
+    //
+    // This assertion used to be written outright: the draw is refused, with its reason.
+    // That held until 2 December 2026, the contest's closing date, and went red on the
+    // 3rd for a rule that had not changed and an application behaving exactly as
+    // specified. A test that expires is worse than no test: it buys an investigation
+    // every time it fires, and after the second one the team stops reading the colour.
+    //
+    // There are three states, not two, and the third is the one that broke the rewrite:
+    // open, closed with no draw yet, and closed with the draw already done. In the third
+    // the confirmation field is gone, because there is nothing left to confirm.
+    const apiUrl = process.env['E2E_API_URL'] ?? 'http://localhost:3333';
+    const contest = await (await request.get(`${apiUrl}/v1/contest`)).json();
+    const ouvert = new Date(contest.endsAt).getTime() > Date.now();
+
     await signIn(page, ACCOUNTS.admin);
     await page.goto('/admin/tirage');
 
-    await page.getByRole('textbox', { name: /TIRER/ }).fill('TIRER');
-    await page.getByRole('button', { name: /lancer le tirage/i }).click();
+    const confirmation = page.getByRole('textbox', { name: /TIRER/ });
+    const refus = page.getByText(/après la clôture du jeu/i);
 
-    // The button is deliberately not disabled before the closing date: the API owns the
-    // rule and explains itself, which beats a greyed-out control that gives no reason.
-    // Matched without the apostrophe: the copy uses a typographic apostrophe (U+2019)
-    // and a straight one in the pattern would never match.
-    await expect(page.getByText(/après la clôture du jeu/i)).toBeVisible();
+    if (ouvert) {
+      // The control is deliberately NOT disabled before the closing date: the API owns
+      // the rule and explains itself, which beats a greyed-out button that gives no
+      // reason. Matched without the apostrophe, the copy uses a typographic one.
+      await confirmation.fill('TIRER');
+      await page.getByRole('button', { name: /lancer le tirage/i }).click();
+      await expect(refus).toBeVisible();
+      return;
+    }
+
+    // Closed. The refusal must not appear, whatever else the screen shows.
+    await expect(refus).toHaveCount(0);
+
+    if ((await confirmation.count()) === 0) {
+      // The draw has already run. The screen owes the administrator its outcome: a
+      // winner, or at least the statement that it took place. A blank page here would
+      // mean the one irreversible operation of the back office left no trace.
+      await expect(
+        page.getByText(/tirage|gagnant/i).first(),
+      ).toBeVisible();
+      return;
+    }
+
+    // Closed and not yet drawn: the confirmation is there and the rule is stated, which
+    // is all this test may assert without actually performing the draw. Running it would
+    // make the suite destructive, and an earlier version of this file did exactly that
+    // on the development database.
+    await expect(confirmation).toBeVisible();
+    await expect(page.getByText(/participants distincts/i).first()).toBeVisible();
   });
 
   test('the screen states the fairness rule the brief requires', async ({ page }) => {

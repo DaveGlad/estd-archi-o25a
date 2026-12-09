@@ -24,18 +24,24 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
  * Clickable variant. The hover lift stays at a single pixel: enough to read as
  * interactive, not enough to make a grid of cards feel unstable.
  */
+/**
+ * A card that responds to the pointer.
+ *
+ * The motion lives in `styles/motion.css`, under `carte-reactive`, and not in utility
+ * classes here. Two reasons, and the second is why this was rewritten.
+ *
+ * A card knows how a card behaves. When a page sets the lift distance on each instance,
+ * the site ends up with four different lifts and three different durations, and nobody
+ * notices until they are side by side.
+ *
+ * And the hover state has to be defined ONCE. This component used to carry
+ * `hover:-translate-y-px` while a page added a second class that also set `transform` on
+ * the same element, with a different distance and a different duration. Both were in the
+ * markup, one silently won, and the value anyone read in either place was not the value
+ * on screen.
+ */
 export function CardInteractive({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <Card
-      className={cn(
-        'transition-[border-color,transform,box-shadow] duration-200',
-        'hover:-translate-y-px hover:border-fg-muted/35',
-        'hover:shadow-[0_2px_14px_-6px_color-mix(in_oklab,var(--fg)_28%,transparent)]',
-        className
-      )}
-      {...props}
-    />
-  );
+  return <Card className={cn('carte-reactive', className)} {...props} />;
 }
 
 export function CardHeader({ className, ...props }: ComponentProps<'div'>) {

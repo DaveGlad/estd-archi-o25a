@@ -45,7 +45,7 @@ export function SiteFooter() {
       <Container className="py-16">
         <div className="grid gap-10 md:grid-cols-[1.2fr_repeat(4,1fr)]">
           <div>
-            <Logo />
+            <Logo size="lg" />
             <p className="mt-4 max-w-[30ch] text-[15px] leading-[1.6] text-fg-muted">
               Thés bio et faits main depuis nos dix boutiques, de Paris à Nice.
             </p>

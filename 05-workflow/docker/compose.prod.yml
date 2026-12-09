@@ -64,6 +64,16 @@ services:
       # they are served over plain http on the loopback, where a `Secure` cookie is dropped
       # by the browser without an error of any kind. See apps/api/src/config/env.ts.
       AUTH_SECURE_COOKIES: ${AUTH_SECURE_COOKIES:-}
+      # Plafonds de connexion, par adresse et par minute. Vides en production, et la
+      # valeur par défaut du code s'applique alors : dix connexions et cinq inscriptions.
+      #
+      # Seuls les environnements sur lesquels tourne la suite fonctionnelle les relèvent.
+      # Elle se connecte à presque chaque test depuis une seule adresse, et au plafond de
+      # production elle reçoit des 429 : les tests qui tombent changent alors d'un passage
+      # à l'autre selon la vitesse de la machine, ce qui ressemble à un défaut de
+      # l'application et coûte une enquête à chaque fois.
+      AUTH_RATE_LIMIT_SIGN_IN: ${AUTH_RATE_LIMIT_SIGN_IN:-}
+      AUTH_RATE_LIMIT_SIGN_UP: ${AUTH_RATE_LIMIT_SIGN_UP:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       FACEBOOK_CLIENT_ID: ${FACEBOOK_CLIENT_ID}
