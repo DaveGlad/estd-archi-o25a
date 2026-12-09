@@ -373,13 +373,53 @@ pipeline {
       steps {
         // Before publication, not after: an image in the registry is an image somebody can
         // deploy. HIGH and CRITICAL fail the build; everything else is reported.
+        //
+        // THE RETRY IS ABOUT A SHARED LOCK, AND IT IS DELIBERATELY NARROW.
+        //
+        // `trivy-cache` is one Docker volume, shared by this pipeline and by the
+        // site-vitrine demo so the vulnerability database is downloaded once instead of on
+        // every build. Trivy takes an exclusive lock on it, and two builds scanning at the
+        // same moment is not hypothetical: pushing a commit to develop and to a release
+        // branch together makes the branch indexing start both, and build #2 of
+        // release/1.1 died on "Failed to acquire cache or database lock" having found no
+        // vulnerability at all.
+        //
+        // What makes this delicate is that TRIVY EXITS 1 FOR BOTH CASES: vulnerabilities
+        // found, which must fail the build, and a fatal error, which must not be reported
+        // as a clean scan. A blind `retry` would eventually swallow a real finding, and
+        // treating every exit 1 as contention would turn the security gate into a
+        // decoration. So the exit code alone is not trusted: the output is kept, and only
+        // the lock message is retried. Anything else fails immediately, vulnerability
+        // table included.
         sh '''
           for image in api migrate web admin; do
             name=$REGISTRY/$IMAGE_NAMESPACE/$image:$TAG
             case "$image" in api|migrate) ;; *) name=$name-$DEPLOY_ENV ;; esac
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-              -v trivy-cache:/root/.cache aquasec/trivy:latest image \
-              --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$name"
+
+            tentative=1
+            while : ; do
+              rapport=$(mktemp)
+              if docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                   -v trivy-cache:/root/.cache aquasec/trivy:latest image \
+                   --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$name" \
+                   > "$rapport" 2>&1; then
+                cat "$rapport"; rm -f "$rapport"; break
+              fi
+
+              cat "$rapport"
+              if grep -q 'Failed to acquire cache or database lock' "$rapport" \
+                 && [ "$tentative" -lt 5 ]; then
+                echo "==> cache trivy pris par un autre build, nouvelle tentative dans 20 s (${tentative}/4)"
+                rm -f "$rapport"
+                tentative=$((tentative + 1))
+                sleep 20
+                continue
+              fi
+
+              rm -f "$rapport"
+              echo "==> scan refuse pour ${name}"
+              exit 1
+            done
           done
         '''
       }
