@@ -522,6 +522,49 @@ pipeline {
       }
     }
 
+    stage('Seed and warm up preprod') {
+      when { branch pattern: 'release/.*', comparator: 'REGEXP' }
+      steps {
+        dir('06-app/theetiptop-contest') {
+          // `deploy.sh` migrates and never seeds, by design: the same script deploys
+          // production, where seeding would overwrite live data. On develop the stage above
+          // covers it and the omission was invisible. The first preprod deployment showed
+          // what it actually means.
+          //
+          // Eight healthy containers, the API answering `status: ok` on /health with
+          // postgres and redis up, 13 tables in theetiptop_preprod -- and every page of the
+          // site returning 500, because Contest, TicketCode and User all held zero rows.
+          // The home page asks for the contest, the API correctly answers 404 NOT_FOUND,
+          // and the render fails. Healthy and unusable at once, which is the worst thing to
+          // hand a client at a sprint review, the one purpose the stage above claims for
+          // this environment.
+          //
+          // A SEPARATE STAGE RATHER THAN A CONDITION ON THE DEV ONE, because of order. The
+          // dev stage sits before the functional suite, which needs the demo customer and
+          // the code pool to exist. Preprod is deployed further down, so the same stage
+          // reused for both would seed preprod before it had been deployed.
+          //
+          // Same commands, same re-runnability: upserts on natural keys, and `--if-empty`
+          // leaves an existing pool alone.
+          sh '''
+            docker run --rm --network host \
+              --volumes-from "$(hostname)" -w "$PWD" \
+              -v nx-cache:/cache -v npm-cache:/root/.npm \
+              --env-file /etc/theetiptop/env/.env.preprod-host \
+              furious-ducks/node-ci:1 \
+              sh -c 'npm run db:seed && npm run codes:generate -- --if-empty'
+          '''
+
+          sh '''
+            docker run --rm --network host \
+              --volumes-from "$(hostname)" -w "$PWD" \
+              furious-ducks/node-ci:1 \
+              node tools/warm-up.mjs http://127.0.0.1:3200 http://127.0.0.1:3201
+          '''
+        }
+      }
+    }
+
     stage('Approve production') {
       when { buildingTag() }
       agent none
