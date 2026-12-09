@@ -324,6 +324,23 @@ pipeline {
               preprod: 'http://127.0.0.1:3200',
             ][envName]
 
+            // THE BACK OFFICE'S PREFIX IS A BUILD INPUT, NOT A PROXY SETTING.
+            //
+            // In production the three applications share one hostname, so Traefik routes
+            // the back office on PathPrefix(`/backoffice`). Next.js rewrites every internal
+            // link and every asset URL at COMPILE time from `basePath`, so the prefix
+            // cannot be added by the proxy alone. compose.singlehost.yml says so in its
+            // header, and the build never acted on it: the image went out with an empty
+            // basePath, Traefik handed it `/backoffice/...` unchanged, and Next.js answered
+            // "404: This page could not be found" on every path. The layout loaded, which
+            // is what made it look like a routing problem rather than a build input.
+            //
+            // Empty everywhere else, and deliberately: dev and preprod are reached directly
+            // on their own ports with no prefix, and a basePath there would break them the
+            // same way. The admin image is already tagged per environment, so the two can
+            // differ without one overwriting the other.
+            def adminBasePath = envName == 'prod' ? '/backoffice' : ''
+
             // `--pull` and `--build-arg GIT_COMMIT` are the security gate, not hygiene.
             //
             // Every runtime stage upgrades its base image's packages, and an upgrade is
@@ -360,6 +377,7 @@ pipeline {
               docker build --pull -f ../../05-workflow/docker/Dockerfile.admin \
                 --build-arg GIT_COMMIT=\$TAG \
                 --build-arg NEXT_PUBLIC_API_URL=${apiUrl} \
+                --build-arg NEXT_BASE_PATH=${adminBasePath} \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/admin:\$TAG-${envName} .
             """
             env.DEPLOY_ENV = envName
@@ -629,6 +647,29 @@ pipeline {
                                           usernameVariable: 'REGISTRY_USER',
                                           passwordVariable: 'REGISTRY_PASSWORD')]) {
           sh './05-workflow/jenkins/scripts/deploy.sh prod "$TAG"'
+        }
+      }
+    }
+
+    stage('Smoke test on production') {
+      when { buildingTag() }
+      steps {
+        dir('06-app/theetiptop-contest') {
+          // The one check made from OUTSIDE, over the public URL.
+          //
+          // Everything else in this pipeline looks at production through a loopback port or
+          // a container health check, and that is precisely what hid a back office that
+          // answered 404 on every path for four releases while every stage stayed green.
+          // See tools/smoke-prod.mjs for the three separate holes that allowed it.
+          //
+          // No `--network host` here, unlike the warm-up: the point is to be an ordinary
+          // visitor arriving over the internet, DNS and TLS included.
+          sh '''
+            docker run --rm \
+              --volumes-from "$(hostname)" -w "$PWD" \
+              furious-ducks/node-ci:1 \
+              node tools/smoke-prod.mjs https://srv1581779.hstgr.cloud
+          '''
         }
       }
     }

@@ -114,11 +114,26 @@ USER node
 
 EXPOSE 3001
 
-# `/connexion` rather than `/`: the root redirects to `/admin`, which redirects an
+# The prefix has to be known HERE too, and it is not inherited.
+#
+# The build stage above declares NEXT_BASE_PATH, but this runtime stage starts from a fresh
+# `FROM`, and ARG and ENV do not cross a stage boundary. Without this the probe below asks
+# for a path the application no longer serves.
+ARG NEXT_BASE_PATH=
+ENV NEXT_BASE_PATH=$NEXT_BASE_PATH
+
+# `/connexion` rather than `/`: the root redirects to the dashboard, which redirects an
 # anonymous caller to `/connexion`. Probing the login page directly is one hop and gives an
 # unambiguous 200.
+#
+# `< 400`, NOT `< 500`, and the difference is the whole value of this probe. Under the old
+# threshold the production back office was reported healthy for hours while answering 404
+# on every single path: the image had been built with an empty basePath, so `/connexion`
+# did not exist, and a 404 is below 500. A probe that passes on "this page does not exist"
+# tells the orchestrator the opposite of the truth, and `up -d --wait` then reports a
+# successful deployment of a broken application.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "require('http').get('http://127.0.0.1:3001/connexion',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))"
+  CMD node -e "require('http').get('http://127.0.0.1:3001'+(process.env.NEXT_BASE_PATH||'')+'/connexion',r=>process.exit(r.statusCode<400?0:1)).on('error',()=>process.exit(1))"
 
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "apps/admin/server.js"]
