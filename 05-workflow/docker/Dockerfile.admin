@@ -63,6 +63,13 @@ FROM node:24-alpine AS runtime
 # surface, and shipping a known hole to keep a hash stable is the wrong trade.
 #
 # `dumb-init` so SIGTERM reaches Node.
+#
+# The ARG is a cache bust, not a value this stage uses. Without it `RUN apk --no-cache
+# upgrade` is an identical string on every build and Docker reuses the layer it resolved
+# the first time, so the paragraph above stops being true a week later. ARG scope is per
+# stage, so the declarations in the build stage above do nothing here. The other half is
+# `docker build --pull` in the Jenkinsfile. Reasoning in full in Dockerfile.api.
+ARG GIT_COMMIT=local
 RUN apk --no-cache upgrade && apk add --no-cache dumb-init
 
 ENV NODE_ENV=production

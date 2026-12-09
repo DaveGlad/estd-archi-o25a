@@ -195,9 +195,17 @@ pipeline {
         // after a pause costs seconds and removes a failure that says nothing about the
         // code. A SECOND failure is reported, because two in a row is no longer the hub
         // having a bad minute.
+        //
+        // `--pull` belongs to the security gate, not to hygiene. The Dockerfile upgrades
+        // the base image's packages, and an upgrade is only as current as the image it
+        // starts from. Without this flag the build layers on whatever copy of
+        // nginx-unprivileged:1.29-alpine sits in this host's cache, which on a long-lived
+        // agent host is the copy pulled weeks ago. The Dockerfile's matching half is the
+        // ARG placed before the upgrade. The two are only useful together: either alone
+        // gives a green build that proves nothing.
         retry(2) {
           sh '''
-            docker build \
+            docker build --pull \
               --build-arg GIT_COMMIT="$TAG" \
               -t "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" .
           '''

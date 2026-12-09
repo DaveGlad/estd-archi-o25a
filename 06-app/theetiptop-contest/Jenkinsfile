@@ -324,21 +324,41 @@ pipeline {
               preprod: 'http://127.0.0.1:3200',
             ][envName]
 
+            // `--pull` and `--build-arg GIT_COMMIT` are the security gate, not hygiene.
+            //
+            // Every runtime stage upgrades its base image's packages, and an upgrade is
+            // only as current as two things: the base image it starts from, and whether
+            // the layer actually re-runs. `--pull` re-fetches the base instead of reusing
+            // the copy this host cached weeks ago. GIT_COMMIT puts the commit in the
+            // upgrade layer's cache key, so a new commit re-resolves the Alpine index
+            // while an unchanged commit still hits the cache.
+            //
+            // Neither alone is enough, and the case that bites is the quiet one: a base
+            // image that has NOT moved while Alpine publishes a fix. Build #17 of the
+            // site-vitrine demo was stopped by the scanner on libcrypto3 and libssl3 at
+            // 3.5.9-r1, fixed in 3.5.10-r0, from a Dockerfile that had carried `apk
+            // upgrade` for weeks. Measured on this host: with the ARG, changing the value
+            // re-ran the layer and repeating it hit the cache; without it, two builds
+            // shared one layer.
             sh """
-              docker build -f ../../05-workflow/docker/Dockerfile.api \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.api \
+                --build-arg GIT_COMMIT=\$TAG \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/api:\$TAG .
 
               # Same Dockerfile, same build, same tag: the migration image cannot drift
               # from the API it migrates for.
-              docker build -f ../../05-workflow/docker/Dockerfile.api --target migrate \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.api --target migrate \
+                --build-arg GIT_COMMIT=\$TAG \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/migrate:\$TAG .
 
-              docker build -f ../../05-workflow/docker/Dockerfile.web \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.web \
+                --build-arg GIT_COMMIT=\$TAG \
                 --build-arg NEXT_PUBLIC_API_URL=${apiUrl} \
                 --build-arg NEXT_PUBLIC_SITE_URL=${siteUrl} \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/web:\$TAG-${envName} .
 
-              docker build -f ../../05-workflow/docker/Dockerfile.admin \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.admin \
+                --build-arg GIT_COMMIT=\$TAG \
                 --build-arg NEXT_PUBLIC_API_URL=${apiUrl} \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/admin:\$TAG-${envName} .
             """
