@@ -109,14 +109,21 @@ Pour Thé Tip Top, cette maîtrise technique compte plus que d'habitude. Un jeu-
 | Champ | Valeur |
 |---|---|
 | Dénomination sociale | Furious Ducks |
-| Forme juridique et capital | *(à définir, voir `01-pilotage/DECISIONS.md` § 2)* |
-| Siège social | *(à définir)* |
-| RCS, SIREN, SIRET | *(à définir, cohérents entre eux)* |
+| Forme juridique | SAS, société par actions simplifiée |
+| Capital social | 50 000 € |
+| Siège social | 12 quai de la Fosse, 44000 Nantes |
+| RCS | Nantes B 842 196 370 |
+| SIREN | 842 196 370 |
+| SIRET du siège | 842 196 370 00014 |
 | Code APE ou NAF | 6201Z, programmation informatique |
-| TVA intracommunautaire | *(à définir)* |
+| TVA intracommunautaire | FR 52 842196370 |
 | Date de création | 2007 |
 | Effectif | 45 salariés |
-| Direction | Mr Guido Brasletti |
+| Direction | Guido Brasletti, président |
+
+Ces valeurs sont cohérentes entre elles, et c'est vérifiable sans rien d'autre qu'une calculatrice. Le RCS reprend la ville du siège et le SIREN, comme la règle l'impose. Le SIRET est le SIREN suivi du NIC de l'établissement, `00014` désignant le siège. SIREN et SIRET portent chacun une clé de Luhn valide, et la clé de TVA se recalcule par `(12 + 3 × (SIREN mod 97)) mod 97`, soit 52 pour ce SIREN.
+
+Le choix de la SAS et du montant du capital est justifié en partie A du cahier des spécifications techniques, qui porte l'état des lieux de l'agence.
 
 ## A.4 Comité de pilotage
 

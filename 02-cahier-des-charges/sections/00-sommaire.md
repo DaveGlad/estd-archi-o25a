@@ -1,6 +1,5 @@
 # Sommaire
 
-> À générer automatiquement après la mise en page, pour que les numéros de page soient justes. La structure ci-dessous suit l'ordre imposé par la trame et sert de contrôle : si une entrée manque, une partie manque.
 
 ## A. Descriptifs
 1. Présentation du client
