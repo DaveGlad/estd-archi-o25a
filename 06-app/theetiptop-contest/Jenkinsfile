@@ -324,22 +324,60 @@ pipeline {
               preprod: 'http://127.0.0.1:3200',
             ][envName]
 
+            // THE BACK OFFICE'S PREFIX IS A BUILD INPUT, NOT A PROXY SETTING.
+            //
+            // In production the three applications share one hostname, so Traefik routes
+            // the back office on PathPrefix(`/backoffice`). Next.js rewrites every internal
+            // link and every asset URL at COMPILE time from `basePath`, so the prefix
+            // cannot be added by the proxy alone. compose.singlehost.yml says so in its
+            // header, and the build never acted on it: the image went out with an empty
+            // basePath, Traefik handed it `/backoffice/...` unchanged, and Next.js answered
+            // "404: This page could not be found" on every path. The layout loaded, which
+            // is what made it look like a routing problem rather than a build input.
+            //
+            // Empty everywhere else, and deliberately: dev and preprod are reached directly
+            // on their own ports with no prefix, and a basePath there would break them the
+            // same way. The admin image is already tagged per environment, so the two can
+            // differ without one overwriting the other.
+            def adminBasePath = envName == 'prod' ? '/backoffice' : ''
+
+            // `--pull` and `--build-arg GIT_COMMIT` are the security gate, not hygiene.
+            //
+            // Every runtime stage upgrades its base image's packages, and an upgrade is
+            // only as current as two things: the base image it starts from, and whether
+            // the layer actually re-runs. `--pull` re-fetches the base instead of reusing
+            // the copy this host cached weeks ago. GIT_COMMIT puts the commit in the
+            // upgrade layer's cache key, so a new commit re-resolves the Alpine index
+            // while an unchanged commit still hits the cache.
+            //
+            // Neither alone is enough, and the case that bites is the quiet one: a base
+            // image that has NOT moved while Alpine publishes a fix. Build #17 of the
+            // site-vitrine demo was stopped by the scanner on libcrypto3 and libssl3 at
+            // 3.5.9-r1, fixed in 3.5.10-r0, from a Dockerfile that had carried `apk
+            // upgrade` for weeks. Measured on this host: with the ARG, changing the value
+            // re-ran the layer and repeating it hit the cache; without it, two builds
+            // shared one layer.
             sh """
-              docker build -f ../../05-workflow/docker/Dockerfile.api \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.api \
+                --build-arg GIT_COMMIT=\$TAG \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/api:\$TAG .
 
               # Same Dockerfile, same build, same tag: the migration image cannot drift
               # from the API it migrates for.
-              docker build -f ../../05-workflow/docker/Dockerfile.api --target migrate \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.api --target migrate \
+                --build-arg GIT_COMMIT=\$TAG \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/migrate:\$TAG .
 
-              docker build -f ../../05-workflow/docker/Dockerfile.web \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.web \
+                --build-arg GIT_COMMIT=\$TAG \
                 --build-arg NEXT_PUBLIC_API_URL=${apiUrl} \
                 --build-arg NEXT_PUBLIC_SITE_URL=${siteUrl} \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/web:\$TAG-${envName} .
 
-              docker build -f ../../05-workflow/docker/Dockerfile.admin \
+              docker build --pull -f ../../05-workflow/docker/Dockerfile.admin \
+                --build-arg GIT_COMMIT=\$TAG \
                 --build-arg NEXT_PUBLIC_API_URL=${apiUrl} \
+                --build-arg NEXT_BASE_PATH=${adminBasePath} \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/admin:\$TAG-${envName} .
             """
             env.DEPLOY_ENV = envName
@@ -353,13 +391,53 @@ pipeline {
       steps {
         // Before publication, not after: an image in the registry is an image somebody can
         // deploy. HIGH and CRITICAL fail the build; everything else is reported.
+        //
+        // THE RETRY IS ABOUT A SHARED LOCK, AND IT IS DELIBERATELY NARROW.
+        //
+        // `trivy-cache` is one Docker volume, shared by this pipeline and by the
+        // site-vitrine demo so the vulnerability database is downloaded once instead of on
+        // every build. Trivy takes an exclusive lock on it, and two builds scanning at the
+        // same moment is not hypothetical: pushing a commit to develop and to a release
+        // branch together makes the branch indexing start both, and build #2 of
+        // release/1.1 died on "Failed to acquire cache or database lock" having found no
+        // vulnerability at all.
+        //
+        // What makes this delicate is that TRIVY EXITS 1 FOR BOTH CASES: vulnerabilities
+        // found, which must fail the build, and a fatal error, which must not be reported
+        // as a clean scan. A blind `retry` would eventually swallow a real finding, and
+        // treating every exit 1 as contention would turn the security gate into a
+        // decoration. So the exit code alone is not trusted: the output is kept, and only
+        // the lock message is retried. Anything else fails immediately, vulnerability
+        // table included.
         sh '''
           for image in api migrate web admin; do
             name=$REGISTRY/$IMAGE_NAMESPACE/$image:$TAG
             case "$image" in api|migrate) ;; *) name=$name-$DEPLOY_ENV ;; esac
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-              -v trivy-cache:/root/.cache aquasec/trivy:latest image \
-              --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$name"
+
+            tentative=1
+            while : ; do
+              rapport=$(mktemp)
+              if docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                   -v trivy-cache:/root/.cache aquasec/trivy:latest image \
+                   --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$name" \
+                   > "$rapport" 2>&1; then
+                cat "$rapport"; rm -f "$rapport"; break
+              fi
+
+              cat "$rapport"
+              if grep -q 'Failed to acquire cache or database lock' "$rapport" \
+                 && [ "$tentative" -lt 5 ]; then
+                echo "==> cache trivy pris par un autre build, nouvelle tentative dans 20 s (${tentative}/4)"
+                rm -f "$rapport"
+                tentative=$((tentative + 1))
+                sleep 20
+                continue
+              fi
+
+              rm -f "$rapport"
+              echo "==> scan refuse pour ${name}"
+              exit 1
+            done
           done
         '''
       }
@@ -502,6 +580,49 @@ pipeline {
       }
     }
 
+    stage('Seed and warm up preprod') {
+      when { branch pattern: 'release/.*', comparator: 'REGEXP' }
+      steps {
+        dir('06-app/theetiptop-contest') {
+          // `deploy.sh` migrates and never seeds, by design: the same script deploys
+          // production, where seeding would overwrite live data. On develop the stage above
+          // covers it and the omission was invisible. The first preprod deployment showed
+          // what it actually means.
+          //
+          // Eight healthy containers, the API answering `status: ok` on /health with
+          // postgres and redis up, 13 tables in theetiptop_preprod -- and every page of the
+          // site returning 500, because Contest, TicketCode and User all held zero rows.
+          // The home page asks for the contest, the API correctly answers 404 NOT_FOUND,
+          // and the render fails. Healthy and unusable at once, which is the worst thing to
+          // hand a client at a sprint review, the one purpose the stage above claims for
+          // this environment.
+          //
+          // A SEPARATE STAGE RATHER THAN A CONDITION ON THE DEV ONE, because of order. The
+          // dev stage sits before the functional suite, which needs the demo customer and
+          // the code pool to exist. Preprod is deployed further down, so the same stage
+          // reused for both would seed preprod before it had been deployed.
+          //
+          // Same commands, same re-runnability: upserts on natural keys, and `--if-empty`
+          // leaves an existing pool alone.
+          sh '''
+            docker run --rm --network host \
+              --volumes-from "$(hostname)" -w "$PWD" \
+              -v nx-cache:/cache -v npm-cache:/root/.npm \
+              --env-file /etc/theetiptop/env/.env.preprod-host \
+              furious-ducks/node-ci:1 \
+              sh -c 'npm run db:seed && npm run codes:generate -- --if-empty'
+          '''
+
+          sh '''
+            docker run --rm --network host \
+              --volumes-from "$(hostname)" -w "$PWD" \
+              furious-ducks/node-ci:1 \
+              node tools/warm-up.mjs http://127.0.0.1:3200 http://127.0.0.1:3201
+          '''
+        }
+      }
+    }
+
     stage('Approve production') {
       when { buildingTag() }
       agent none
@@ -526,6 +647,29 @@ pipeline {
                                           usernameVariable: 'REGISTRY_USER',
                                           passwordVariable: 'REGISTRY_PASSWORD')]) {
           sh './05-workflow/jenkins/scripts/deploy.sh prod "$TAG"'
+        }
+      }
+    }
+
+    stage('Smoke test on production') {
+      when { buildingTag() }
+      steps {
+        dir('06-app/theetiptop-contest') {
+          // The one check made from OUTSIDE, over the public URL.
+          //
+          // Everything else in this pipeline looks at production through a loopback port or
+          // a container health check, and that is precisely what hid a back office that
+          // answered 404 on every path for four releases while every stage stayed green.
+          // See tools/smoke-prod.mjs for the three separate holes that allowed it.
+          //
+          // No `--network host` here, unlike the warm-up: the point is to be an ordinary
+          // visitor arriving over the internet, DNS and TLS included.
+          sh '''
+            docker run --rm \
+              --volumes-from "$(hostname)" -w "$PWD" \
+              furious-ducks/node-ci:1 \
+              node tools/smoke-prod.mjs https://srv1581779.hstgr.cloud
+          '''
         }
       }
     }

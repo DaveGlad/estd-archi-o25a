@@ -133,4 +133,16 @@ docker compose "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" -p "$PROJECT" ps
 
 # Images pile up fast at three deployments a day. Pruning only what is dangling leaves the
 # previous tags in place, which is what makes the rollback above possible.
-docker image prune -f --filter 'dangling=true' > /dev/null
+#
+# NEVER FATAL, and this is not defensive habit. The Docker daemon serializes prunes and
+# refuses a second one outright: "a prune operation is already running". Two environments
+# deploying at the same minute is the normal case here, not a rare race, because the
+# develop branch and a production tag are built by the same controller. Build #45 of
+# `develop` proved it: every stage green, the dev containers up and healthy on the new
+# tag, and the build reported FAILURE because of this one line of housekeeping.
+#
+# A deployment that worked must not be reported as a failure, and the operator must not be
+# told to roll back something that is serving traffic correctly. The disk cost of a skipped
+# prune is bounded, and the next deployment collects what this one left behind.
+docker image prune -f --filter 'dangling=true' > /dev/null 2>&1 \
+  || echo "    prune ignore (concurrent avec un autre deploiement), reporte au prochain"

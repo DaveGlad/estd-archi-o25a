@@ -100,6 +100,10 @@ FROM node:24-alpine AS migrate
 # Upgraded like the runtime stage below, and for the same reason. This image is pushed to
 # the registry and scanned with the others, so leaving it on the base image's packages
 # would block the release on exactly the findings the runtime stage has just fixed.
+#
+# The ARG is the cache bust, explained at length on the runtime stage below. Per-stage
+# scope means it has to be repeated here rather than declared once at the top.
+ARG GIT_COMMIT=local
 RUN apk --no-cache upgrade && apk add --no-cache dumb-init
 
 ENV NODE_ENV=production
@@ -184,6 +188,23 @@ FROM node:24-alpine AS runtime
 # `dumb-init` so SIGTERM reaches Node. Without an init process, PID 1 is Node itself and
 # Docker's stop signal is delivered to a process that does not forward it, the container
 # is then killed after the 10-second grace period, mid-request.
+#
+# GIT_COMMIT IS DECLARED HERE TO DEFEAT THE LAYER CACHE, AND THE PLACEMENT IS THE POINT.
+#
+# The paragraph above is only true if the upgrade actually runs. `RUN apk --no-cache
+# upgrade` is the same string on every build, so Docker reuses the layer it resolved the
+# first time and the image keeps shipping the package set that was current that day. An
+# ARG declared before the RUN puts the commit in the layer's cache key, so a new commit
+# re-resolves the Alpine index.
+#
+# Note that ARG scope is PER STAGE: the declarations in the build stages above do nothing
+# for this one, which is exactly how this went unnoticed. `docker build --pull` in the
+# Jenkinsfile is the other half, and neither half is sufficient alone. A fresh base image
+# does invalidate everything after FROM, but the case that actually occurs is a base image
+# that has not moved while Alpine publishes a fix: build #17 of the site-vitrine demo was
+# stopped by the scanner on libcrypto3 and libssl3 at 3.5.9-r1, fixed in 3.5.10-r0, from a
+# source that had carried this upgrade for weeks.
+ARG GIT_COMMIT=local
 RUN apk --no-cache upgrade && apk add --no-cache dumb-init
 
 ENV NODE_ENV=production

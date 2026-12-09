@@ -195,9 +195,17 @@ pipeline {
         // after a pause costs seconds and removes a failure that says nothing about the
         // code. A SECOND failure is reported, because two in a row is no longer the hub
         // having a bad minute.
+        //
+        // `--pull` belongs to the security gate, not to hygiene. The Dockerfile upgrades
+        // the base image's packages, and an upgrade is only as current as the image it
+        // starts from. Without this flag the build layers on whatever copy of
+        // nginx-unprivileged:1.29-alpine sits in this host's cache, which on a long-lived
+        // agent host is the copy pulled weeks ago. The Dockerfile's matching half is the
+        // ARG placed before the upgrade. The two are only useful together: either alone
+        // gives a green build that proves nothing.
         retry(2) {
           sh '''
-            docker build \
+            docker build --pull \
               --build-arg GIT_COMMIT="$TAG" \
               -t "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" .
           '''
@@ -211,14 +219,44 @@ pipeline {
         // Requirement n° 4d. HIGH and CRITICAL stop the build; `--ignore-unfixed` because a
         // finding with no available fix is information, not an action, and a gate that
         // fires on something nobody can resolve is a gate the team learns to bypass.
+        //
+        // The retry is about a shared lock, and it is deliberately narrow. `trivy-cache` is
+        // one Docker volume, shared with the contest pipeline so the vulnerability database
+        // is downloaded once rather than on every build, and Trivy takes an exclusive lock
+        // on it. Two builds scanning in the same minute is ordinary here.
+        //
+        // TRIVY EXITS 1 FOR BOTH CASES: vulnerabilities found, which must stop the build,
+        // and a fatal error, which must not pass for a clean scan. A blind retry would
+        // eventually swallow a real finding. So the exit code alone is not trusted: the
+        // output is kept and only the lock message is retried. Anything else fails at once,
+        // vulnerability table included.
         sh '''
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v trivy-cache:/root/.cache \
-            aquasec/trivy:latest image \
-            --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
-            --format table \
-            "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG"
+          tentative=1
+          while : ; do
+            rapport=$(mktemp)
+            if docker run --rm \
+                 -v /var/run/docker.sock:/var/run/docker.sock \
+                 -v trivy-cache:/root/.cache \
+                 aquasec/trivy:latest image \
+                 --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
+                 --format table \
+                 "$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_NAME:$TAG" > "$rapport" 2>&1; then
+              cat "$rapport"; rm -f "$rapport"; break
+            fi
+
+            cat "$rapport"
+            if grep -q 'Failed to acquire cache or database lock' "$rapport" \
+               && [ "$tentative" -lt 5 ]; then
+              echo "==> cache trivy pris par un autre build, nouvelle tentative dans 20 s (${tentative}/4)"
+              rm -f "$rapport"
+              tentative=$((tentative + 1))
+              sleep 20
+              continue
+            fi
+
+            rm -f "$rapport"
+            exit 1
+          done
         '''
       }
     }

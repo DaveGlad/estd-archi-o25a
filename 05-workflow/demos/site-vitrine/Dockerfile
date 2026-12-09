@@ -51,6 +51,27 @@ FROM nginxinc/nginx-unprivileged:1.29-alpine AS serve
 # a month apart no longer produce the same layer. That is the right way round for an image
 # whose only job is to serve static files. Nothing in it is ours to break, and the
 # alternative is shipping a known hole and silencing the scanner that found it.
+#
+# THE ARG IS DECLARED HERE, AND ITS POSITION IS THE WHOLE POINT.
+#
+# Written the obvious way, with the upgrade above and the commit declared further down,
+# the intention stated in the paragraph above is quietly cancelled by the layer cache.
+# `RUN apk --no-cache upgrade` is the same string on every build and sits on the same
+# parent layer, so Docker reuses whatever it resolved the first time and the upgrade never
+# runs again. The dossier says the packages are current; the image ships the set that was
+# current the day it was first built.
+#
+# Build #17 of this demo is the demonstration. The source had carried this upgrade for
+# weeks, and the scan still stopped the build on four HIGH: libcrypto3 and libssl3 at
+# 3.5.9-r1, fixed in 3.5.10-r0. An eight-day-old cached layer, upgraded against an
+# eight-day-old package index.
+#
+# Declaring GIT_COMMIT before the upgrade puts the commit in that layer's cache key, so a
+# new commit re-resolves the package index. `docker build --pull` in the Jenkinsfile is the
+# other half: without it the upgrade runs against a stale local base image, and half a fix
+# reads exactly like a whole one in a green build.
+ARG GIT_COMMIT=local
+
 USER root
 RUN apk --no-cache upgrade
 
@@ -62,10 +83,9 @@ RUN apk --no-cache upgrade
 # and the failure arrives as an entrypoint line nobody reads followed by a health check
 # that quietly times out.
 #
-# The commit is already known at build time: it is the ARG below. Substituting it now
-# gives a container with nothing left to write, which is what makes `--read-only`
-# straightforward instead of a negotiation.
-ARG GIT_COMMIT=local
+# The commit is already known at build time: it is the ARG declared above, before the
+# package upgrade. Substituting it now gives a container with nothing left to write, which
+# is what makes `--read-only` straightforward instead of a negotiation.
 
 COPY nginx/default.conf.template /tmp/default.conf.template
 RUN sed "s|__BUILD_COMMIT__|${GIT_COMMIT}|g" /tmp/default.conf.template \
