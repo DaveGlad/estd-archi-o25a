@@ -1,51 +1,39 @@
-# Page de présentation
+# Cahier des charges
 
-> Cette page est la couverture du PDF. Elle ne porte ni pagination ni en-tête.
+## Le Grand Jeu Thé Tip Top
 
-## Contenu à composer
+### Site du jeu-concours et refonte de l'identité visuelle
 
-**Titre principal**
+Pour l'ouverture de la dixième boutique Thé Tip Top, à Nice.
 
-CAHIER DES CHARGES
+&nbsp;
 
-**Sous-titre**
-
-Le Grand Jeu Thé Tip Top
-Site du jeu-concours et refonte de l'identité visuelle
-
-**Client**
-
-Thé Tip Top
-Société anonyme au capital de 150 000 €
-18 rue Léon Frot, 75011 Paris
-
-**Bloc de version**
-
-| Champ | Valeur |
+| | |
 |---|---|
-| Date de début de projet | *(à compléter)* |
-| Version | 1.0 |
-| Date de la version | 31 août 2026 |
+| **Client** | Thé Tip Top, société anonyme au capital de 150 000 € |
+| **Siège social du client** | 18 rue Léon Frot, 75011 Paris |
+| **Date de début de projet** | 1er septembre 2026 |
+| **Version** | 1.1 |
+| **Date de la version** | 9 décembre 2026 |
 
 **Rédacteurs**
 
-*(Les quatre membres du groupe, prénom et nom, avec leur rôle.)*
-
 | Nom | Rôle |
 |---|---|
-| *(à compléter)* | Chef de projet |
-| *(à compléter)* | Chargé de communication digitale |
-| *(à compléter)* | Développeur et référent technique |
-| *(à compléter)* | Graphiste et référent expérience utilisateur |
+| Hajer | Chef de projet |
+| Celia | Chargée de communication digitale |
+| Mouhcene | Développeur et référent technique |
+| Chancel | Graphiste et référent expérience utilisateur |
 
-**Mentions juridiques de l'agence, en pied de page**
+**Historique des versions**
 
-Furious Ducks, *(forme juridique)* au capital de *(montant)* €
-*(adresse du siège)*
-SIRET *(numéro)* · RCS *(ville et numéro)* · TVA *(numéro)* · APE 6201Z
+| Version | Date | Objet |
+|---|---|---|
+| 1.0 | 31 août 2026 | Version initiale remise au client |
+| 1.1 | 9 décembre 2026 | Identité de l'agence figée, planches visuelles insérées, CGU à treize articles |
 
-## Rappels de mise en forme
+---
 
-- Format A4 portrait, obligatoire
-- La pagination commence après la couverture, au format 1/100 et non 1
-- Le logo de l'agence peut figurer, celui de l'école ne doit pas y être
+Furious Ducks, SAS au capital de 50 000 €\
+12 quai de la Fosse, 44000 Nantes\
+SIRET 842 196 370 00014 · RCS Nantes B 842 196 370 · TVA FR 52 842196370 · APE 6201Z

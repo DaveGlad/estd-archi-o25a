@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { ArrowRight, Leaf, MapPin } from 'lucide-react';
 import { ButtonLink } from '@theetiptop-contest/ui/button';
 import { Badge } from '@theetiptop-contest/ui/badge';
@@ -17,6 +18,7 @@ import {
   organizationJsonLd,
   websiteJsonLd,
 } from '../../components/seo/json-ld';
+import { PrizeThumbnail } from '../../components/prizes/prize-thumbnail';
 import {
   getContest,
   getGrandPrize,
@@ -73,40 +75,62 @@ export default async function HomePage() {
         />
 
         <Container className="relative grid gap-14 py-16 sm:py-24 lg:grid-cols-[1.12fr_1fr] lg:items-center lg:py-28">
-          <div>
-            <Badge tone="accent">
+          {/*
+            `entree` plays once on load, because this block is on screen before the first
+            scroll: a scroll-driven reveal would already be past its range and the hero
+            would simply appear. The `--i` on each child carries the stagger.
+          */}
+          <div className="entree">
+            <Badge tone="accent" style={{ '--i': 0 } as CSSProperties}>
               <Leaf className="size-3.5" aria-hidden="true" />
               Ouverture de notre dixième boutique · {newStore?.city}
             </Badge>
 
-            <h1 className="mt-6 font-serif text-[clamp(2.75rem,1.5rem+4.4vw,4.25rem)] leading-[0.98] tracking-[-0.03em]">
+            <h1
+              style={{ '--i': 1 } as CSSProperties}
+              className="mt-6 font-serif text-[clamp(2.75rem,1.5rem+4.4vw,4.25rem)] leading-[0.98] tracking-[-0.03em]"
+            >
               100 % des tickets
               <br />
               sont gagnants.
               <span className="block text-accent-strong">Le vôtre aussi.</span>
             </h1>
 
-            <p className="mt-6 max-w-[46ch] text-[19px] leading-[1.55] text-fg-muted">
+            <p
+              style={{ '--i': 2 } as CSSProperties}
+              className="mt-6 max-w-[46ch] text-[19px] leading-[1.55] text-fg-muted"
+            >
               Pour fêter notre arrivée à {newStore?.city}, chaque ticket de caisse de
               plus de {formatPrice(contest.minimumPurchaseCents)} porte un code
               gagnant. Infuseur, boîte de thé, coffret découverte, et une année de
               thé à gagner au tirage au sort.
             </p>
 
-            <div className="mt-9 flex flex-wrap gap-3">
-              <ButtonLink href="/participer" size="lg">
+            <div
+              style={{ '--i': 3 } as CSSProperties}
+              className="mt-9 flex flex-wrap gap-3"
+            >
+              <ButtonLink href="/participer" size="lg" className="pression">
                 Saisir mon code
                 <ArrowRight
                   className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
                   aria-hidden="true"
                 />
               </ButtonLink>
-              <ButtonLink href="/jeu-concours/lots" size="lg" variant="secondary">
+              <ButtonLink
+                href="/jeu-concours/lots"
+                size="lg"
+                variant="secondary"
+                className="pression"
+              >
                 Voir les lots
               </ButtonLink>
             </div>
 
-            <dl className="mt-12 grid max-w-lg grid-cols-3 gap-8 border-t border-border pt-7">
+            <dl
+              style={{ '--i': 4 } as CSSProperties}
+              className="mt-12 grid max-w-lg grid-cols-3 gap-8 border-t border-border pt-7"
+            >
               {[
                 { label: 'Jours restants', value: String(daysLeft) },
                 {
@@ -128,7 +152,10 @@ export default async function HomePage() {
           </div>
 
           {/* Carte du gros lot */}
-          <Card className="overflow-hidden">
+          <Card
+            className="entree-bloc overflow-hidden"
+            style={{ '--i': 5 } as CSSProperties}
+          >
             <div className="relative overflow-hidden bg-primary px-7 py-8 text-primary-fg">
               <SteamOrnament className="pointer-events-none absolute -top-3 right-5 h-24 w-32 text-primary-fg" />
               <p className="relative text-[11px] leading-none font-semibold tracking-[0.13em] uppercase opacity-80">
@@ -170,6 +197,7 @@ export default async function HomePage() {
       <section aria-labelledby="comment-participer">
         <Container className="py-20 sm:py-24">
           <SectionHeader
+            className="reveal"
             id="comment-participer"
             eyebrow="Mode d'emploi"
             title="Comment participer"
@@ -178,7 +206,7 @@ export default async function HomePage() {
 
           <ol className="mt-12 grid gap-px overflow-hidden rounded-[14px] border border-border bg-border md:grid-cols-3">
             {steps.map((step, index) => (
-              <li key={step.title} className="bg-surface p-7">
+              <li key={step.title} className="reveal bg-surface p-7">
                 <span
                   aria-hidden="true"
                   className="font-serif text-[40px] leading-none tracking-[-0.03em] text-accent-strong/30"
@@ -201,6 +229,7 @@ export default async function HomePage() {
       <section aria-labelledby="les-lots" className="border-y border-border bg-surface">
         <Container className="py-20 sm:py-24">
           <SectionHeader
+            className="reveal"
             id="les-lots"
             eyebrow="La dotation"
             title="Les lots à gagner"
@@ -212,69 +241,24 @@ export default async function HomePage() {
             }
           />
 
-          {/*
-            La photographie de la dotation.
-            =============================
-
-            Présentée en carré et non recadrée en bandeau. La composition est carrée, le
-            coffret occupe le haut du cadre et les cinq thés le bas : un recadrage large
-            couperait l'un ou l'autre. Un visuel tronqué sur la page d'accueil est le
-            premier défaut qu'un visiteur voit, et le dernier qu'une équipe remarque.
-
-            Trois formats dans l'ordre où un navigateur doit les préférer, produits par
-            `tools/build-images.mjs`. L'AVIF pèse 18 ko contre 2,4 Mo pour l'original.
-
-            `loading="lazy"` parce que ce bloc est sous la ligne de flottaison : il ne doit
-            pas retarder le rendu du héros, qui est ce que le visiteur juge.
-
-            Une seule photographie ici, et c'est délibéré. Les cinq lots n'en ont pas
-            chacun une : deux des visuels fournis portent encore la marque d'un concurrent,
-            et l'infuseur, qui représente 60 % des tickets, n'a aucune image. Illustrer
-            deux cartes sur cinq donnerait une grille qui a l'air cassée.
-          */}
-          <figure className="mt-12 grid items-center gap-10 lg:grid-cols-[minmax(0,560px)_1fr]">
-            <picture>
-              <source
-                type="image/avif"
-                srcSet="/produits/coffret-decouverte-cinq-thes-560.avif 560w, /produits/coffret-decouverte-cinq-thes-1120.avif 1120w"
-                sizes="(min-width: 1024px) 560px, 100vw"
-              />
-              <source
-                type="image/webp"
-                srcSet="/produits/coffret-decouverte-cinq-thes-560.webp 560w, /produits/coffret-decouverte-cinq-thes-1120.webp 1120w"
-                sizes="(min-width: 1024px) 560px, 100vw"
-              />
-              <img
-                src="/produits/coffret-decouverte-cinq-thes-560.jpg"
-                srcSet="/produits/coffret-decouverte-cinq-thes-560.jpg 560w, /produits/coffret-decouverte-cinq-thes-1120.jpg 1120w"
-                sizes="(min-width: 1024px) 560px, 100vw"
-                width={560}
-                height={560}
-                loading="lazy"
-                decoding="async"
-                alt="Le coffret Collection Découverte posé devant ses cinq thés : Thé des Cimes, Earl Grey Impérial, Infusion du Verger, Thé Noir Mystique et Cassis Menthe."
-                className="w-full rounded-xl border border-border"
-              />
-            </picture>
-
-            <figcaption className="text-[17px] leading-[1.6] text-fg-muted">
-              <Eyebrow>Le coffret découverte</Eyebrow>
-              <p className="mt-4 max-w-[48ch]">
-                Cinq thés et infusions choisis dans nos mélanges maison, présentés dans un
-                coffret en bois. C&apos;est l&apos;un des deux coffrets du jeu, et il est
-                attribué à 6 % des codes, soit trente mille gagnants.
-              </p>
-              <p className="mt-4 max-w-[48ch]">
-                Tous nos thés sont assemblés à la main dans notre atelier, et certifiés
-                issus de l&apos;agriculture biologique.
-              </p>
-            </figcaption>
-          </figure>
-
           <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {ticketPrizes.map((prize) => (
-              <li key={prize.id}>
-                <CardInteractive className="flex h-full flex-col p-6">
+              <li key={prize.id} className="reveal pt-12">
+                {/*
+                  The photograph straddles the top edge of the card, half in and half
+                  out. It is why the list item carries top padding: without it the first
+                  row of cards would be clipped by the section above.
+                */}
+                <CardInteractive className="relative flex h-full flex-col px-6 pt-14 pb-6">
+                  {/*
+                    Centred, and the card opens with `pt-14` rather than `p-6`. Laid out
+                    at the left edge with the usual padding, the photograph sat straight
+                    on top of the percentage and hid the one figure the card exists to
+                    show.
+                  */}
+                  <span className="medaillon pointer-events-none absolute -top-12 left-1/2 block -translate-x-1/2">
+                    <PrizeThumbnail rank={prize.rank} />
+                  </span>
                   <div className="flex items-baseline justify-between gap-4">
                     <span className="font-serif text-[30px] leading-none tracking-[-0.02em] text-accent-strong">
                       {prize.targetPercentage}

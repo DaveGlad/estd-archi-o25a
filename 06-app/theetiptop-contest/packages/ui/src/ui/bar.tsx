@@ -31,8 +31,17 @@ export function Bar({
         role="img"
         aria-label={`${label} : ${caption ?? `${pct} %`}`}
       >
+        {/*
+          The fill grows from its left edge as the reader reaches it, driven by the
+          scroll timeline in `motion.css`.
+
+          The WIDTH stays fixed and the animation scales the element. Animating the width
+          itself would relayout the bar on every frame, and a page carrying five of them
+          would do that five times per frame. `transform: scaleX` is composited, so the
+          browser does no layout at all.
+        */}
         <div
-          className="h-full rounded-full bg-primary"
+          className="barre-remplit h-full rounded-full bg-primary"
           style={{ width: `max(2px, ${pct}%)` }}
         />
       </div>

@@ -29,3 +29,18 @@ playwright-report/
 
 # Assemblé par 03-cahier-specifications-techniques/assembler.py, régénérable.
 03-cahier-specifications-techniques/cahier-specifications-techniques.md
+
+# Les PDF et .docx assembles sont des produits de build, regeneres par les deux
+# assembler.py. Les versionner ferait grossir le depot de six megaoctets a chaque
+# correction de virgule, et la source est le markdown des sections.
+# Ceux du dossier de rendu sont versionnes, eux : c est le livrable date.
+02-cahier-des-charges/cahier-des-charges.md
+02-cahier-des-charges/*.docx
+02-cahier-des-charges/*.pdf
+03-cahier-specifications-techniques/cahier-specifications-techniques.md
+03-cahier-specifications-techniques/*.docx
+03-cahier-specifications-techniques/*.pdf
+
+# Les PNG du design sont des rendus des SVG versionnes a cote, produits par
+# 04-design/render-png.ts. Les versionner doublerait le poids pour zero information.
+04-design/png/

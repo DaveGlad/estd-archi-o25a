@@ -60,15 +60,20 @@ export function SectionHeader({
   intro,
   id,
   action,
+  className,
 }: {
   eyebrow?: string;
   title: string;
   intro?: string;
   id: string;
   action?: ReactNode;
+  /** Carries the reveal class from the page. The header has no opinion on motion. */
+  className?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-6">
+    <div
+      className={cn('flex flex-wrap items-end justify-between gap-6', className)}
+    >
       <div>
         {eyebrow && <Eyebrow className="mb-3">{eyebrow}</Eyebrow>}
         <h2

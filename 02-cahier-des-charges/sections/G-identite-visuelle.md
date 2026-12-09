@@ -1,7 +1,5 @@
 # G. Identité visuelle et charte graphique
 
-> Cette partie comporte des livrables visuels qui doivent être produits par R4 et insérés dans le dossier. Le contenu ci-dessous arrête les partis pris, les spécifications et les valeurs. Les planches restent à composer.
-
 ## G.1 Recherches de logo
 
 Le client demande une refonte complète de son identité visuelle, en collant à son activité et à son positionnement : un thé bio, fait main, haut de gamme, vendu en boutique.
@@ -52,6 +50,12 @@ C'est la famille retenue. Elle est déjà implémentée sur le site.
 
 La famille 2 était la plus distinctive mais échouait au premier critère, qui est éliminatoire : une marque illisible en favicon est une marque qu'on ne reconnaît pas dans un onglet.
 
+![Famille 1, la feuille inscrite dans un disque. C'est la famille retenue.](../04-design/png/logo-concepts/concept-a-feuille.png)
+
+![Famille 3, l'objet : la tasse vue de profil et sa volute de vapeur.](../04-design/png/logo-concepts/concept-b-vapeur.png)
+
+![Famille 2, le monogramme : les trois T de Thé Tip Top en entrelacs.](../04-design/png/logo-concepts/concept-c-monogramme.png)
+
 ## G.2 Le logo retenu
 
 ### Construction
@@ -77,6 +81,16 @@ Le nom est composé en capitales espacées et non en casse mixte. À cette taill
 | Casse | Capitales |
 | Interlettrage | 0,1 em |
 | Écart entre la marque et le nom | 12 pixels pour une marque de 36 pixels |
+
+![Le logotype horizontal, usage principal.](../04-design/png/logo-final/logotype-horizontal.png)
+
+![Le logotype vertical, pour les formats étroits.](../04-design/png/logo-final/logotype-vertical.png)
+
+![La version sur fond sombre, et le symbole seul, qui sert de favicon et d'avatar.](../04-design/png/logo-final/logotype-fond-sombre.png)
+
+![Le symbole seul, lisible à seize pixels.](../04-design/png/logo-final/logo-symbole.png)
+
+![La version monochrome, pour la gravure, le tampon et la photocopie.](../04-design/png/logo-final/logo-monochrome.png)
 
 ### Zone de protection et taille minimale
 
@@ -175,11 +189,41 @@ Les contenus à y placer sont ceux rédigés en partie D.3 pour l'accueil, et ce
 
 ## G.6 Maquettes
 
-Mêmes pages, mêmes formats, avec l'identité visuelle complète.
+Cinq pages dans trois formats, soit quinze vues, avec l'identité visuelle complète.
 
-**État actuel.** La page d'accueil est maquettée en cinq largeurs, 1920, 1512, 1440, 768 et 390 pixels. Il manque les pages de connexion et inscription, et le profil client.
+**Méthode retenue.** Les maquettes sont produites à partir de l'intégration front, et non l'inverse. C'est inhabituel, et c'est un argument à assumer en soutenance : l'écart entre la maquette et le site livré est **nul par construction**, puisque la première est issue du second. Une maquette qui a divergé de ce qui a été construit est pire que pas de maquette, parce que c'est la version à laquelle un jury compare le site.
 
-**Méthode retenue.** Les maquettes sont produites à partir de l'intégration front, et non l'inverse. C'est inhabituel, et c'est un argument à assumer en soutenance : l'écart entre la maquette et le site livré est nul par construction, puisque la première est issue du second.
+Elles se régénèrent en une commande, `npm run design:maquettes`, qui pilote un navigateur sur l'environnement visé. Elles ne peuvent donc pas vieillir en silence : les quinze ci-dessous ont été recapturées sur la production le 9 décembre 2026.
+
+| Page | Pourquoi celle-là |
+|---|---|
+| Accueil | La vitrine du jeu, et la page indexée |
+| Connexion et inscription | Formulaire et connexions Google et Facebook, exigence n° 2 du sujet |
+| Participer | Le parcours que tout le jeu sert |
+| Les lots à gagner | La dotation, et la page que le règlement référence |
+| Mon compte | L'espace client et l'historique des gains |
+
+![Accueil, 1440 pixels. La page complète, du héros au pied de page.](../04-design/maquettes/accueil-desktop.png)
+
+![Accueil, 768 pixels. Les cartes passent sur deux colonnes.](../04-design/maquettes/accueil-tablette.png)
+
+![Accueil, 390 pixels. Une seule colonne, la carte du gros lot passe sous le titre.](../04-design/maquettes/accueil-mobile.png)
+
+![Connexion et inscription, 1440 pixels. Le formulaire et les deux connexions tierces.](../04-design/maquettes/connexion-inscription-desktop.png)
+
+![Connexion et inscription, 390 pixels.](../04-design/maquettes/connexion-inscription-mobile.png)
+
+![Saisie d'un code, 1440 pixels.](../04-design/maquettes/participer-desktop.png)
+
+![Saisie d'un code, 390 pixels.](../04-design/maquettes/participer-mobile.png)
+
+![Les lots à gagner, 1440 pixels. Les cinq lots et leur part des codes.](../04-design/maquettes/lots-desktop.png)
+
+![Les lots à gagner, 390 pixels.](../04-design/maquettes/lots-mobile.png)
+
+![Mon compte, 1440 pixels.](../04-design/maquettes/profil-desktop.png)
+
+![Mon compte, 390 pixels.](../04-design/maquettes/profil-mobile.png)
 
 ## G.7 Charte graphique
 
@@ -274,14 +318,25 @@ En mode sombre, la paire vert et laiton reste dans la bande basse de séparation
 | Grain de fond | Bruit fractal, opacité 3,5 % en clair et 5 % en sombre |
 | Anneau de focus | 2 px de la couleur principale, décalé de 2 px |
 
-## Ce qui reste à produire par R4
+## État des livrables visuels
 
-| Livrable | Charge estimée |
+| Livrable | État | Où |
+|---|---|---|
+| Recherches de logo, trois familles | **Livré** | `04-design/logo/concepts/`, trois SVG |
+| Logo retenu et ses cinq déclinaisons | **Livré** | `04-design/logo/final/` |
+| Neuf zonings, trois pages par trois formats | Produit, **à reprendre** | `04-design/zoning/` |
+| Neuf wireframes, mêmes pages et formats | Produit, **à reprendre** | `04-design/wireframes/` |
+| Quinze maquettes, cinq pages par trois formats | **Livré** | `04-design/maquettes/` |
+| Charte graphique, couleurs et contrastes mesurés | **Livré** | `04-design/charte/` |
+
+Les zonings et les wireframes ne sont pas insérés dans ce dossier, et il faut le dire plutôt que de les y glisser.
+
+Ils sont produits par mesure du site déployé, ce qui est la bonne méthode et celle que la partie G.6 défend pour les maquettes. Mais le relevé actuel comporte des défauts visibles à l'œil : des blocs imbriqués positionnés hors de leur parent, qui chevauchent le titre de la planche, et des libellés concaténés sans espace puis tronqués en plein mot. Une planche qui montre « 100 % des ticketssont gagnants.Le vôtre auss » dessert ce qu'elle documente.
+
+La reprise consiste à écrire le script de relevé, qui n'existe pas, et à régénérer les dix-huit fichiers depuis l'environnement déployé. C'est la même démarche que pour les maquettes, qui elles se régénèrent déjà en une commande et ne peuvent donc pas vieillir en silence.
+
+| Reste à faire | Charge estimée |
 |---|---|
-| Planche des neuf propositions de logo | 1,5 jour |
-| Planches des deux cartes UX | 0,5 jour |
-| Neuf zonings | 1 jour |
-| Neuf wireframes | 1 jour |
-| Six maquettes manquantes, connexion et profil | 1 jour |
-| Conversion CMJN et vérification des licences | 0,5 jour |
-| Planche des images autorisées et refusées | 0,5 jour |
+| Script de relevé, puis régénération des neuf zonings et des neuf wireframes | 1,5 jour |
+| Conversion CMJN de la palette, pour l'impression | 0,5 jour |
+| Vérification des licences des images d'illustration | 0,5 jour |

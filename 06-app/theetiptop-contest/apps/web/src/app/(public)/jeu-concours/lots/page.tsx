@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Container, PageHeader } from '@theetiptop-contest/ui/container';
 import { Badge } from '@theetiptop-contest/ui/badge';
 import { ButtonLink } from '@theetiptop-contest/ui/button';
-import { Card, CardBody } from '@theetiptop-contest/ui/card';
+import { Card, CardBody, CardInteractive } from '@theetiptop-contest/ui/card';
 import { Bar } from '@theetiptop-contest/ui/bar';
 import {
   formatCount,
@@ -14,6 +14,7 @@ import {
   getGrandPrize,
   getTicketPrizes,
 } from '@theetiptop-contest/api-client/server';
+import { PrizeThumbnail } from '../../../../components/prizes/prize-thumbnail';
 
 export const metadata: Metadata = {
   title: 'Les lots à gagner',
@@ -44,33 +45,46 @@ export default async function LotsPage() {
       <Container className="py-14">
         <ul className="grid gap-6 lg:grid-cols-2">
           {ticketPrizes.map((prize) => (
-            <li key={prize.id}>
-              <Card className="h-full">
-                <CardBody className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <Badge tone="accent">
-                      {prize.targetPercentage} % des tickets
-                    </Badge>
-                    <span className="text-sm text-fg-muted">
-                      Valeur {formatPrice(prize.valueCents)}
-                    </span>
-                  </div>
+            <li key={prize.id} className="reveal">
+              <CardInteractive className="h-full">
+                {/*
+                  The photograph sits INSIDE the card here, beside the text, where on the
+                  home page it straddles the top edge. The two layouts are not a stylistic
+                  variation: these cards are twice as wide and carry a share bar, so there
+                  is room for a row, and a medallion half outside a card this tall would
+                  float away from what it illustrates.
+                */}
+                <CardBody className="flex gap-5">
+                  <span className="medaillon hidden shrink-0 pt-1 sm:block">
+                    <PrizeThumbnail rank={prize.rank} />
+                  </span>
 
-                  <div>
-                    <h2 className="font-serif text-2xl">{prize.label}</h2>
-                    <p className="mt-2 text-base text-fg-muted">
-                      {prize.description}
-                    </p>
-                  </div>
+                  <div className="min-w-0 flex-1 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <Badge tone="accent">
+                        {prize.targetPercentage} % des tickets
+                      </Badge>
+                      <span className="text-sm text-fg-muted">
+                        Valeur {formatPrice(prize.valueCents)}
+                      </span>
+                    </div>
 
-                  <Bar
-                    label="Part des codes"
-                    value={prize.targetPercentage ?? 0}
-                    max={LARGEST_SHARE}
-                    caption={`${formatCount(prize.targetQuantity ?? 0)} lots`}
-                  />
+                    <div>
+                      <h2 className="font-serif text-2xl">{prize.label}</h2>
+                      <p className="mt-2 text-base text-fg-muted">
+                        {prize.description}
+                      </p>
+                    </div>
+
+                    <Bar
+                      label="Part des codes"
+                      value={prize.targetPercentage ?? 0}
+                      max={LARGEST_SHARE}
+                      caption={`${formatCount(prize.targetQuantity ?? 0)} lots`}
+                    />
+                  </div>
                 </CardBody>
-              </Card>
+              </CardInteractive>
             </li>
           ))}
 
