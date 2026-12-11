@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Fraunces, Inter } from 'next/font/google';
 import './global.css';
 
+import { CookieBanner } from '../components/consent/cookie-banner';
 import { RevealObserver } from '../components/motion/reveal-observer';
 
 import { SITE_URL } from '../lib/site-url';
@@ -74,6 +75,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        {/* Le bandeau de consentement est monté AVANT le contenu, et affiché en bas.
+            Sa place dans le document n'est pas sa place à l'écran : rendu en dernier, il
+            faudrait traverser toute la page au clavier pour l'atteindre. Rendu ici, il
+            est la première chose tabulable, ce qui est la juste place d'une question qui
+            ne bloque rien mais attend une réponse. */}
+        <CookieBanner />
         {children}
         <RevealObserver />
       </body>
