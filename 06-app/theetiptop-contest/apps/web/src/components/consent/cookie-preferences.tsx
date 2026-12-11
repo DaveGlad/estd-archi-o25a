@@ -96,8 +96,15 @@ export function CookiePreferences() {
                   <p className="mt-1 text-sm text-fg-muted">{categorie.texte}</p>
                 </div>
                 <label className="flex items-center gap-2 text-sm">
+                  {/* `aria-label` porte la catégorie, parce que le libellé visible ne la
+                      porte pas : le nom de la catégorie est dans le paragraphe voisin,
+                      hors du label. Sans cela les deux cases s'annoncent « Autoriser »,
+                      « Autoriser », et rien ne dit laquelle est laquelle. Le libellé
+                      visible reste contenu dans le nom accessible, ce qu'exige le
+                      critère « étiquette dans le nom ». */}
                   <input
                     type="checkbox"
+                    aria-label={`Autoriser : ${categorie.nom}`}
                     checked={choix[categorie.cle]}
                     // Disabled until mounted: before that the stored decision is unknown,
                     // and an enabled box showing "refused" would be a claim, not a fact.
