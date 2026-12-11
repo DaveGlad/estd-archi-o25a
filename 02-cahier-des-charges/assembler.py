@@ -70,8 +70,19 @@ OUT_MD = HERE / 'cahier-des-charges.md'
 OUT_DOCX = HERE / 'ESTD ARCHI 15M – G3 – Cahier des charges.docx'
 
 
-def clean(text: str) -> str:
+# The Mermaid substitution lives in the other assembler, with the rest of what the two
+# dossiers share. Imported at module level rather than inside main(), because it is needed
+# while the markdown is being built, not at the end.
+sys.path.insert(0, str(CST))
+from assembler import remplacer_mermaid  # noqa: E402  (import after sys.path is the point)
+
+
+def clean(text: str, source: pathlib.Path) -> str:
     """Drops what belongs to the repository rather than to the dossier."""
+    # Mermaid fences become the images render-mermaid.ts produced from them. Without this
+    # pandoc prints them as code, which is what the delivered PDF did on five figures.
+    text = remplacer_mermaid(text, source)
+
     # Image paths are written relative to the section; make them relative to this folder,
     # which is the directory pandoc resolves them from.
     text = text.replace('](../../04-design/', '](../04-design/')
@@ -99,13 +110,13 @@ def build_markdown() -> str:
     for path in ORDER:
         if not path.exists():
             sys.exit(f'manquant : {path}')
-        parts.append(clean(path.read_text(encoding='utf-8').rstrip()))
+        parts.append(clean(path.read_text(encoding='utf-8').rstrip(), path))
 
     parts.append('# Annexes')
     for title, path in ANNEX_ORDER:
         if not path.exists():
             sys.exit(f'manquant : {path}')
-        body = clean(path.read_text(encoding='utf-8').rstrip())
+        body = clean(path.read_text(encoding='utf-8').rstrip(), path)
         # Each annex arrives with its own level-1 heading; replace it with the numbered
         # one, so the whole dossier keeps a single heading hierarchy and the table of
         # contents nests correctly.
@@ -149,7 +160,6 @@ def main() -> None:
     # The page setup, the 1/100 pagination and the full-width tables, imported rather than
     # reimplemented. `finalise_docx` is the one in the technical specification's
     # assembler, and the day it is corrected both dossiers get the correction.
-    sys.path.insert(0, str(CST))
     from assembler import finalise_docx  # noqa: E402  (import after sys.path is the point)
 
     finalise_docx(OUT_DOCX)
