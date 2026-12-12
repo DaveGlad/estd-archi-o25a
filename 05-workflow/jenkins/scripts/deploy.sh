@@ -146,3 +146,40 @@ docker compose "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" -p "$PROJECT" ps
 # prune is bounded, and the next deployment collects what this one left behind.
 docker image prune -f --filter 'dangling=true' > /dev/null 2>&1 \
   || echo "    prune ignore (concurrent avec un autre deploiement), reporte au prochain"
+
+# Retention: the five most recent tags of each image, and no more.
+#
+# Pruning dangling images is not enough here, and the host proved it. Every build tags
+# four images with its commit -- api, migrate, web, admin -- and none of them is ever
+# dangling, because they all carry a tag. At three builds a day across dev, preprod and
+# production that is twelve tagged images a day, roughly two gigabytes, on a 99 Go disk
+# shared with Jenkins, Gitea, the registry and three running environments.
+#
+# The disk reached 99 % twice. The first time it killed a release build mid-export, with a
+# log that simply stopped; the second it failed `Build images` on the release branch. A
+# build that runs out of disk does not say "out of disk", which is what makes this worth
+# fixing at the source rather than by hand.
+#
+# Five is the same depth the site-vitrine demo keeps, and it is deliberate rather than
+# round: `deploy.sh` can roll back to the previous tag, and keeping five leaves room to do
+# it several times, or to roll back past a bad release, without keeping a month of them.
+#
+# `docker images` lists newest first, so `tail -n +6` is everything after the fifth. An
+# image a container is running cannot be removed -- the daemon refuses -- so the running
+# tags survive this on their own, without the script having to know which they are.
+#
+# The guard matters more than it looks. `REGISTRY` and `IMAGE_NAMESPACE` come from the
+# pipeline's `environment` block, so they are set when Jenkins runs this. An operator
+# running the script by hand has neither, and without the test the filter would read
+# `/theetiptop/api`, match nothing, and the retention would do nothing at all while
+# appearing to work. A housekeeping step that silently stops is how the disk filled in the
+# first place.
+if [[ -n "${REGISTRY:-}" ]]; then
+  for depot in api migrate web admin; do
+    docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' \
+      "${REGISTRY}/${IMAGE_NAMESPACE:-theetiptop}/${depot}" 2>/dev/null \
+      | tail -n +6 | awk '{print $2}' | xargs -r docker rmi >/dev/null 2>&1 || true
+  done
+else
+  echo "    retention des images ignoree : REGISTRY n'est pas defini"
+fi

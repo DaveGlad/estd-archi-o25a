@@ -174,26 +174,65 @@ describe('code pool conformity', () => {
   });
 
   describe('lookup performance, the hottest query on the site', () => {
-    it('resolves a code through the unique index in under 5 ms', async () => {
+    /**
+     * THE PLAN, NOT THE CLOCK.
+     *
+     * This test guards one thing: that resolving a code still goes through the unique
+     * index rather than scanning 500,000 rows. It used to assert that an average lookup
+     * took under 5 ms, and that assertion failed on the build agent at 6.26 ms while the
+     * host was at 97 % disk with another build running. The index was never in question.
+     *
+     * A wall-clock threshold measures the machine, and a shared build agent is not a
+     * machine whose speed anything can depend on. Asking PostgreSQL for the plan asks the
+     * question the test actually means, and the answer does not change with the load.
+     */
+    it('resolves a code through the unique index rather than a scan', async () => {
+      const [row] = await prisma.ticketCode.findMany({
+        where: { contestId },
+        select: { code: true },
+        take: 1,
+      });
+      expect(row).toBeDefined();
+
+      const plan = await prisma.$queryRaw<{ 'QUERY PLAN': string }[]>`
+        EXPLAIN SELECT id, "prizeId", status FROM "TicketCode" WHERE code = ${row?.code}
+      `;
+      const texte = plan.map((ligne) => ligne['QUERY PLAN']).join('\n');
+
+      expect(texte).toMatch(/Index (Only )?Scan/);
+      expect(texte).not.toMatch(/Seq Scan/);
+    });
+
+    /**
+     * The timing is kept, but as a smoke test rather than a gate.
+     *
+     * The median, not the average: one lookup delayed by a neighbouring container drags an
+     * average of a hundred well past the threshold, which is exactly how the previous
+     * version failed. The median ignores that, and twenty milliseconds still sits an order
+     * of magnitude below the sequential scan this guards against -- a scan of 500,000 rows
+     * does not come back in twenty milliseconds on any machine this project runs on.
+     */
+    it('answers a code lookup in a few milliseconds', async () => {
       const sample = await prisma.ticketCode.findMany({
         where: { contestId },
         select: { code: true },
         take: 100,
       });
 
-      const start = performance.now();
+      const mesures: number[] = [];
       for (const row of sample) {
+        const depart = performance.now();
         await prisma.ticketCode.findUnique({
           where: { code: row.code },
           select: { id: true, prizeId: true, status: true },
         });
+        mesures.push(performance.now() - depart);
       }
-      const averageMs = (performance.now() - start) / sample.length;
 
-      // Measured at ~0.5 ms on the development machine (see 06-app/BENCHMARK.md). The
-      // threshold is deliberately an order of magnitude looser: this test guards against
-      // the index being dropped, not against a slow laptop.
-      expect(averageMs).toBeLessThan(5);
+      mesures.sort((a, b) => a - b);
+      const mediane = mesures[Math.floor(mesures.length / 2)] ?? 0;
+
+      expect(mediane).toBeLessThan(20);
     });
   });
 });

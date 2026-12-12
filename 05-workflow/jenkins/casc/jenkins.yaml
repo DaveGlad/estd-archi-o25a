@@ -235,6 +235,27 @@ jobs:
             scriptPath('06-app/theetiptop-contest/Jenkinsfile')
           }
         }
+        // Indexed on a timer, because nothing else tells this job a commit exists.
+        //
+        // The source is GitHub, and this Jenkins is not reachable from it: there is no
+        // inbound webhook, and publishing one would mean exposing the controller to the
+        // internet for the convenience of a few seconds' latency. Without a trigger the
+        // job only learns of a push when somebody opens it and clicks "Scan now", which is
+        // not continuous integration, whatever the dossier calls it. Every build in this
+        // project's history was started by hand.
+        //
+        // Five minutes is the compromise: fast enough that a push is picked up before the
+        // author has moved on, slow enough that the indexing itself costs nothing.
+        //
+        // IT DOES NOT WEAKEN THE RELEASE GATE. Indexing builds a branch that has moved; a
+        // newly discovered TAG is still not built, because there is no build strategy
+        // above, deliberately. Releasing stays two deliberate gestures: start the tag, then
+        // sign the approval.
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
+        }
         orphanedItemStrategy {
           discardOldItems { numToKeep(10) }
         }
@@ -269,6 +290,15 @@ jobs:
         factory {
           workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
         }
+        // Same timer, same reason as the contest job above, where it is explained at
+        // length. Gitea runs on this host and could push a webhook, which would be
+        // quicker; the timer is kept as well, because a webhook that silently stops
+        // firing looks exactly like a repository where nobody commits.
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
+        }
         orphanedItemStrategy {
           discardOldItems { numToKeep(10) }
         }
@@ -286,6 +316,15 @@ jobs:
         }
         factory {
           workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        // Same timer, same reason as the contest job above, where it is explained at
+        // length. Gitea runs on this host and could push a webhook, which would be
+        // quicker; the timer is kept as well, because a webhook that silently stops
+        // firing looks exactly like a repository where nobody commits.
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
         }
         orphanedItemStrategy {
           discardOldItems { numToKeep(10) }

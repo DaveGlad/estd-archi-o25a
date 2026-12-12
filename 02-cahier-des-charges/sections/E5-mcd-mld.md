@@ -27,19 +27,62 @@
 ### Diagramme entité-association
 
 ```mermaid
-erDiagram
-    CONTEST   ||--o{ PRIZE          : "propose"
-    CONTEST   ||--o{ TICKET_CODE    : "émet"
-    CONTEST   ||--o{ DRAW           : "clôture par"
-    PRIZE     ||--o{ TICKET_CODE    : "est affecté à"
-    TICKET_CODE ||--o| PARTICIPATION : "est joué par"
-    USER      ||--o{ PARTICIPATION  : "effectue"
-    PARTICIPATION ||--o| PRIZE_REDEMPTION : "donne lieu à"
-    USER      ||--o{ PRIZE_REDEMPTION : "remet (employé)"
-    STORE     ||--o{ PRIZE_REDEMPTION : "lieu de"
-    STORE     ||--o{ USER            : "emploie"
-    USER      ||--o{ DRAW            : "gagne"
-    USER      ||--o{ AUDIT_LOG       : "génère"
+flowchart TD
+    E_CONCOURS["<b>JEU-CONCOURS</b><br><u>id concours</u><br>nom<br>date de début<br>date de fin<br>date limite de réclamation"]
+    E_LOT["<b>LOT</b><br><u>id lot</u><br>libellé<br>valeur<br>pourcentage cible<br>rang"]
+    E_CODE["<b>CODE DE TICKET</b><br><u>id code</u><br>code<br>statut<br>date de distribution<br>date d'utilisation"]
+    E_PART["<b>PARTICIPATION</b><br><u>id participation</u><br>statut du lot<br>date de participation<br>date limite de réclamation"]
+    E_REMISE["<b>REMISE DE LOT</b><br><u>id remise</u><br>canal<br>date de remise<br>note"]
+    E_USER["<b>UTILISATEUR</b><br><u>id utilisateur</u><br>email<br>nom<br>prénom<br>rôle<br>date de naissance<br>code postal"]
+    E_BOUTIQUE["<b>BOUTIQUE</b><br><u>id boutique</u><br>nom<br>adresse<br>code postal<br>ville<br>active"]
+    E_TIRAGE["<b>TIRAGE AU SORT</b><br><u>id tirage</u><br>date d'exécution<br>nombre de participants<br>graine<br>empreinte"]
+    E_AUDIT["<b>JOURNAL D'AUDIT</b><br><u>id entrée</u><br>action<br>entité<br>date de l'action"]
+
+    A_PROPOSE(["propose"])
+    A_AFFECTE(["est affecté à"])
+    A_EMET(["émet"])
+    A_DISTRIBUE(["distribue"])
+    A_JOUE(["est joué par"])
+    A_EFFECTUE(["effectue"])
+    A_DONNE(["donne lieu à"])
+    A_REMET(["remet (employé)"])
+    A_LIEU(["lieu de"])
+    A_CLOTURE(["clôture par"])
+    A_GAGNE(["gagne"])
+    A_EMPLOIE(["emploie"])
+    A_GENERE(["génère"])
+
+    E_CONCOURS ---|"(1,N)"| A_PROPOSE
+    A_PROPOSE ---|"(1,1)"| E_LOT
+    E_LOT ---|"(1,N)"| A_AFFECTE
+    A_AFFECTE ---|"(1,1)"| E_CODE
+    E_CONCOURS ---|"(1,N)"| A_EMET
+    A_EMET ---|"(1,1)"| E_CODE
+    E_BOUTIQUE ---|"(0,N)"| A_DISTRIBUE
+    A_DISTRIBUE ---|"(0,1)"| E_CODE
+    E_CODE ---|"(0,1)"| A_JOUE
+    A_JOUE ---|"(1,1)"| E_PART
+    E_USER ---|"(0,N)"| A_EFFECTUE
+    A_EFFECTUE ---|"(1,1)"| E_PART
+    E_PART ---|"(0,1)"| A_DONNE
+    A_DONNE ---|"(1,1)"| E_REMISE
+    E_USER ---|"(0,N)"| A_REMET
+    A_REMET ---|"(1,1)"| E_REMISE
+    E_BOUTIQUE ---|"(0,N)"| A_LIEU
+    A_LIEU ---|"(0,1)"| E_REMISE
+    E_CONCOURS ---|"(1,N)"| A_CLOTURE
+    A_CLOTURE ---|"(1,1)"| E_TIRAGE
+    E_USER ---|"(0,N)"| A_GAGNE
+    A_GAGNE ---|"(0,1)"| E_TIRAGE
+    E_BOUTIQUE ---|"(0,N)"| A_EMPLOIE
+    A_EMPLOIE ---|"(0,1)"| E_USER
+    E_USER ---|"(0,N)"| A_GENERE
+    A_GENERE ---|"(1,1)"| E_AUDIT
+
+    classDef entite fill:#EAF2EC,stroke:#2E5E4E,stroke-width:2px,text-align:left
+    classDef assoc fill:#FBF4E8,stroke:#9A7B4F,stroke-width:2px
+    class E_CONCOURS,E_LOT,E_CODE,E_PART,E_REMISE,E_USER,E_BOUTIQUE,E_TIRAGE,E_AUDIT entite
+    class A_PROPOSE,A_AFFECTE,A_EMET,A_DISTRIBUE,A_JOUE,A_EFFECTUE,A_DONNE,A_REMET,A_LIEU,A_CLOTURE,A_GAGNE,A_EMPLOIE,A_GENERE assoc
 ```
 
 ### Cardinalités et règles de gestion associées
@@ -59,6 +102,181 @@ erDiagram
 ---
 
 ## 2. Modèle logique de données (MLD)
+
+### Diagramme relationnel
+
+```mermaid
+erDiagram
+    CONTEST ||--o{ PRIZE : "propose"
+    CONTEST ||--|{ TICKET_CODE : "émet"
+    PRIZE ||--|{ TICKET_CODE : "est affecté à"
+    STORE |o--o{ TICKET_CODE : "distribue"
+    TICKET_CODE ||--o| PARTICIPATION : "est joué par"
+    USER ||--o{ PARTICIPATION : "effectue"
+    PARTICIPATION ||--o| PRIZE_REDEMPTION : "donne lieu à"
+    USER ||--o{ PRIZE_REDEMPTION : "remet"
+    STORE |o--o{ PRIZE_REDEMPTION : "lieu de"
+    CONTEST ||--|{ DRAW : "clôture par"
+    USER |o--o{ DRAW : "gagne"
+    STORE |o--o{ USER : "emploie"
+    USER ||--o{ AUDIT_LOG : "génère"
+    USER ||--o{ SESSION : "authentifie"
+    USER ||--o{ ACCOUNT : "rattache"
+
+    CONTEST {
+        text id PK
+        text name
+        text slug UK
+        timestamp startsAt
+        timestamp endsAt
+        timestamp claimDeadline
+        integer minimumPurchaseCents
+        integer plannedCodeCount
+        integer codeLength
+        text bailiffName
+        text rulesUrl
+        timestamp rulesFiledAt
+        timestamp codesGeneratedAt
+        char64 codeGenerationSeedHash
+        char64 codePoolFingerprint
+        timestamp createdAt
+        timestamp updatedAt
+    }
+    PRIZE {
+        text id PK
+        text label
+        text description
+        PrizeType type
+        integer valueCents
+        numeric targetPercentage
+        integer targetQuantity
+        integer rank
+        text contestId FK
+        timestamp createdAt
+        timestamp updatedAt
+    }
+    TICKET_CODE {
+        text id PK
+        char10 code UK
+        text prizeId FK
+        text contestId FK
+        CodeStatus status
+        timestamp dispensedAt
+        text storeId FK
+        integer purchaseAmountCents
+        text dispenseReference
+        timestamp usedAt
+        text voidedReason
+        timestamp createdAt
+    }
+    PARTICIPATION {
+        text id PK
+        text userId FK
+        text ticketCodeId FK, UK
+        PrizeStatus prizeStatus
+        timestamp claimDeadline
+        char64 ipHash
+        timestamp createdAt
+    }
+    PRIZE_REDEMPTION {
+        text id PK
+        text participationId FK, UK
+        text issuedById FK
+        text storeId FK
+        RedemptionChannel channel
+        text note
+        timestamp issuedAt
+    }
+    DRAW {
+        text id PK
+        text contestId FK
+        timestamp executedAt
+        integer participantCount
+        text seed
+        char64 participantsFingerprint
+        text winnerId FK
+        text bailiffName
+        text affidavitUrl
+    }
+    USER {
+        text id PK
+        text email UK
+        boolean emailVerified
+        text name
+        text image
+        text lastName
+        text firstName
+        text phone
+        Role role
+        Gender gender
+        date birthDate
+        varchar5 postalCode
+        timestamp termsAcceptedAt
+        timestamp contestRulesAcceptedAt
+        boolean marketingConsent
+        timestamp marketingConsentAt
+        timestamp anonymizedAt
+        text storeId FK
+        timestamp createdAt
+        timestamp updatedAt
+        timestamp deletedAt
+    }
+    STORE {
+        text id PK
+        text name
+        text address
+        varchar5 postalCode
+        text city
+        text phone
+        boolean active
+        date openedAt
+        timestamp createdAt
+        timestamp updatedAt
+    }
+    AUDIT_LOG {
+        text id PK
+        text userId FK
+        text action
+        text entity
+        text entityId
+        jsonb metadata
+        text ip
+        timestamp createdAt
+    }
+    SESSION {
+        text id PK
+        text token UK
+        timestamp expiresAt
+        text ipAddress
+        text userAgent
+        text userId FK
+        timestamp createdAt
+        timestamp updatedAt
+    }
+    ACCOUNT {
+        text id PK
+        text accountId
+        text providerId
+        text userId FK
+        text accessToken
+        text refreshToken
+        text idToken
+        timestamp accessTokenExpiresAt
+        timestamp refreshTokenExpiresAt
+        text scope
+        text password
+        timestamp createdAt
+        timestamp updatedAt
+    }
+    VERIFICATION {
+        text id PK
+        text identifier
+        text value
+        timestamp expiresAt
+        timestamp createdAt
+        timestamp updatedAt
+    }
+```
 
 *(clé primaire soulignée, `#` = clé étrangère, `U` = contrainte d'unicité)*
 

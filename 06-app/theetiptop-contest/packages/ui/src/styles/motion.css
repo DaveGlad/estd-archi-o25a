@@ -313,3 +313,44 @@
     transform: translate3d(0, 8px, 0);
   }
 }
+
+@layer utilities {
+  /*
+   * The consent notice.
+   * -------------------
+   *
+   * Gated on `[data-motion='ok']` like every other movement here, so a reader who asked
+   * for reduced motion gets the banner without the slide. The banner still appears: the
+   * animation is decoration on a legal obligation, and the obligation does not depend on
+   * whether the decoration runs.
+   *
+   * Only `opacity` and `transform` are animated, so the whole thing stays on the
+   * compositor. Animating `bottom` would relayout the page under a fixed element on every
+   * frame, at the exact moment the visitor arrives.
+   *
+   * No exit animation, and that is deliberate. Once the question is answered the banner
+   * must be gone: fading it out keeps a dialog on screen that no longer accepts input,
+   * and a second click lands on the page behind it.
+   */
+  :root[data-motion='ok'] .bandeau-consentement {
+    animation: consentement-entree var(--duree-base) var(--ease-entree) backwards;
+  }
+
+  @keyframes consentement-entree {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 1rem, 0);
+    }
+
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bandeau-consentement {
+      animation: none;
+    }
+  }
+}

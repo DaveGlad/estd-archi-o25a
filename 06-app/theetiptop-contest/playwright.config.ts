@@ -21,6 +21,45 @@ const SITE_URL = process.env['E2E_SITE_URL'] ?? 'http://localhost:3000';
 const ADMIN_URL = process.env['E2E_ADMIN_URL'] ?? 'http://localhost:3001';
 const API_URL = process.env['E2E_API_URL'] ?? 'http://localhost:3333';
 
+/**
+ * The consent question, answered before the suite starts.
+ *
+ * The notice is a fixed element over the page, so until it is answered it intercepts the
+ * clicks the suite is trying to make. That is not a bug in the notice: it is what a
+ * visitor sees, and build 52 of develop failed on exactly that, with Playwright reporting
+ * `<section role="dialog">` intercepting pointer events on twelve tests.
+ *
+ * The fix belongs here rather than in the component. Weakening the notice so the tests can
+ * reach past it would mean the suite no longer exercises what ships, and the one thing the
+ * notice must do is be impossible to ignore.
+ *
+ * REFUSED, not accepted. Refusal is the stricter path — the site has to work for someone
+ * who said no — and it is the privacy-preserving default. A test that needs the opposite
+ * sets its own state.
+ *
+ * The date is generated at each run: a fixed one would eventually pass the thirteen-month
+ * expiry and bring the notice back, breaking the suite on a date nobody would connect to
+ * this file.
+ */
+const CONSENTEMENT_REFUSE = {
+  cookies: [],
+  origins: [
+    {
+      origin: SITE_URL,
+      localStorage: [
+        {
+          name: 'ttt.consentement',
+          value: JSON.stringify({
+            version: 1,
+            date: new Date().toISOString(),
+            choix: { audience: false, social: false },
+          }),
+        },
+      ],
+    },
+  ],
+};
+
 export default defineConfig({
   testDir: './e2e',
   // Generous: a cold Next.js dev server compiles a route on first visit.
@@ -48,6 +87,7 @@ export default defineConfig({
     baseURL: SITE_URL,
     locale: 'fr-FR',
     timezoneId: 'Europe/Paris',
+    storageState: CONSENTEMENT_REFUSE,
     // Kept only for a failure: a trace per passing test fills a disk on a build agent.
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

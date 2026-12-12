@@ -1,0 +1,9 @@
+{
+  "name": "estd-archi-design-tools",
+  "private": true,
+  "description": "Rendu des figures des dossiers. Volontairement separe du workspace applicatif : le dossier se construit sur une machine qui n a pas l application.",
+  "type": "module",
+  "dependencies": {
+    "mermaid": "11.12.0"
+  }
+}

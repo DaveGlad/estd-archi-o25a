@@ -66,8 +66,61 @@ OUT_MD = HERE / 'cahier-specifications-techniques.md'
 OUT_DOCX = HERE / 'ESTD ARCHI 15M – G3 – Cahier des spécifications techniques.docx'
 
 
+# Where render-mermaid.ts writes, and the usable area of an A4 page once the 22 mm side
+# margins and the running head are taken off.
+MERMAID_PNG = HERE.parent / '04-design' / 'png' / 'mermaid'
+LARGEUR_MAX_CM = 16.6
+HAUTEUR_MAX_CM = 23.0
+
+
+def dimensions_png(path: pathlib.Path) -> tuple[int, int]:
+    """Reads a PNG's pixel size from its IHDR chunk, which is always the first one."""
+    with path.open('rb') as f:
+        entete = f.read(24)
+    if entete[:8] != b'\x89PNG\r\n\x1a\n':
+        sys.exit(f'pas un PNG : {path}')
+    return int.from_bytes(entete[16:20], 'big'), int.from_bytes(entete[20:24], 'big')
+
+
+def remplacer_mermaid(text: str, source: pathlib.Path) -> str:
+    """
+    Swaps every ```mermaid fence for the image render-mermaid.ts produced from it.
+
+    PANDOC DOES NOTHING WITH A MERMAID FENCE. It has no filter for it, so the block
+    travels through to the Word file and then to the PDF as a verbatim code listing. That
+    is not a theory: the dossier handed in shows `erDiagram CONTEST ||--o{ PRIZE` printed
+    as text on page 85, under the heading "Diagramme entité-association", and four other
+    figures were in the same state.
+
+    The fence stays in the section, because that is where a diagram is reviewable and
+    correctable. It is replaced HERE, at assembly, so there is still exactly one source.
+
+    THE WIDTH IS COMPUTED, NOT FIXED. Pandoc clamps an over-wide image to the text width
+    and leaves the height alone, so a tall flowchart -- and two of these are about twice as
+    tall as they are wide -- comes out 34 cm high on a page that offers 23. Deriving the
+    width from the image's own ratio makes the tall ones narrow instead of clipped.
+    """
+    compteur = 0
+
+    def remplacer(_m: 're.Match[str]') -> str:
+        nonlocal compteur
+        compteur += 1
+        image = MERMAID_PNG / f'{source.stem}-{compteur:02d}.png'
+        if not image.exists():
+            sys.exit(f'figure manquante : {image}\n'
+                     f'  lancer : cd 06-app/theetiptop-contest '
+                     f'&& npx tsx ../../04-design/render-mermaid.ts')
+        largeur_px, hauteur_px = dimensions_png(image)
+        largeur_cm = min(LARGEUR_MAX_CM, HAUTEUR_MAX_CM * largeur_px / hauteur_px)
+        return f'![](../04-design/png/mermaid/{image.name}){{width={largeur_cm:.1f}cm}}'
+
+    return re.sub(r'^```mermaid[ \t]*\r?\n[\s\S]*?^```[ \t]*$', remplacer, text, flags=re.M)
+
+
 def clean(text: str, source: pathlib.Path) -> str:
     """Drops what belongs to the repository rather than to the dossier."""
+    text = remplacer_mermaid(text, source)
+
     # Image paths are relative to the section; make them relative to this folder,
     # which is the directory pandoc resolves them from.
     text = text.replace('](../diagrammes/', '](diagrammes/')
