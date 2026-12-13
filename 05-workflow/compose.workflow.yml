@@ -176,7 +176,7 @@ services:
     networks: [edge, workflow, metrics]
     labels:
       traefik.enable: 'true'
-      traefik.http.routers.jenkins.rule: Host(`ci.${WORKFLOW_DOMAIN}`)
+      traefik.http.routers.jenkins.rule: Host(`jenkins.${WORKFLOW_DOMAIN}`)
       traefik.http.routers.jenkins.tls.certresolver: letsencrypt
       traefik.http.services.jenkins.loadbalancer.server.port: '8080'
     logging: *default-logging
@@ -254,7 +254,7 @@ services:
     networks: [edge, metrics]
     labels:
       traefik.enable: 'true'
-      traefik.http.routers.grafana.rule: Host(`metrics.${WORKFLOW_DOMAIN}`)
+      traefik.http.routers.grafana.rule: Host(`grafana.${WORKFLOW_DOMAIN}`)
       traefik.http.routers.grafana.tls.certresolver: letsencrypt
       traefik.http.services.grafana.loadbalancer.server.port: '3000'
     logging: *default-logging

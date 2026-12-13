@@ -245,6 +245,23 @@ export function CodeForm({ codeLength, minimumPurchaseCents }: CodeFormProps) {
             </p>
           </Alert>
         )}
+
+        {/* Le compte connecté n'est pas un compte client. Le jeu est réservé aux clients :
+            un employé ou un administrateur est refusé par l'API, et c'est voulu. On le dit
+            ici plutôt que de laisser l'erreur remonter, parce que c'est une réponse
+            normale et que la personne peut agir dessus. */}
+        {result?.outcome === 'ROLE_NOT_ALLOWED' && (
+          <Alert tone="warning" title="Ce compte ne peut pas participer">
+            <p>
+              Le jeu-concours est réservé aux comptes clients. Les comptes employé et
+              administrateur servent à remettre les lots et à suivre le jeu, pas à y jouer.{' '}
+              <Link href="/connexion?next=/participer" className="underline">
+                Connectez-vous avec un compte client
+              </Link>{' '}
+              pour jouer ce code. Il n&apos;a pas été consommé.
+            </p>
+          </Alert>
+        )}
       </div>
     </div>
   );
