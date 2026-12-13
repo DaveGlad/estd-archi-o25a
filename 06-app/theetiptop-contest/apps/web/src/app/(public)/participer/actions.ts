@@ -12,7 +12,10 @@ import { ApiError, submitCode } from '@theetiptop-contest/api-client/server';
  * lives here and not in `@theetiptop-contest/shared`: the API answers 401, and only the
  * front end has anywhere to send the visitor.
  */
-export type SubmitCodeActionResult = SubmitCodeResult | { outcome: 'SESSION_EXPIRED' };
+export type SubmitCodeActionResult =
+  | SubmitCodeResult
+  | { outcome: 'SESSION_EXPIRED' }
+  | { outcome: 'ROLE_NOT_ALLOWED' };
 
 /**
  * Plays a code on behalf of the signed-in customer.
@@ -36,6 +39,20 @@ export async function submitCodeAction(code: string): Promise<SubmitCodeActionRe
   } catch (error) {
     if (ApiError.is(error) && error.status === 401) {
       return { outcome: 'SESSION_EXPIRED' };
+    }
+
+    // 403 is a DECISION, not a failure.
+    //
+    // The API restricts playing a code to the CUSTOMER role: an employee or an
+    // administrator who is signed in and submits a code is refused, deliberately. That is
+    // not an outage and not a bug in the API, so rethrowing it turned a correct refusal
+    // into an unhandled error, and the visitor got a 500 on the one page the whole site
+    // exists for. It happened in production, signed in as the manager's account.
+    //
+    // Caught here and turned into an outcome the form can state plainly, like every other
+    // thing the API can legitimately answer.
+    if (ApiError.is(error) && error.status === 403) {
+      return { outcome: 'ROLE_NOT_ALLOWED' };
     }
 
     // Anything else is genuinely unexpected, the API is down, a 500. Rethrown so the

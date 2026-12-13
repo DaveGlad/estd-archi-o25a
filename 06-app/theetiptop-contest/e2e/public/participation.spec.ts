@@ -90,6 +90,34 @@ test.describe('playing a code', () => {
     await expect(page.getByText(/n'est pas valide/i)).toBeVisible();
   });
 
+  /**
+   * A REFUSAL IS NOT AN OUTAGE.
+   *
+   * The API restricts playing a code to the CUSTOMER role, so a signed-in employee or
+   * administrator who submits one gets a 403, deliberately. The server action handled 401
+   * and rethrew everything else "because it is unexpected", which turned that intended
+   * refusal into an unhandled error: the visitor got a 500 on the one page the whole site
+   * exists for. It happened in production, signed in as the manager's account.
+   *
+   * This plays from an employee account and checks two things: the message explains the
+   * situation, and the page is not an error page.
+   */
+  test('an employee account is refused with an explanation, not an error', async ({ page }) => {
+    await page.goto('/connexion?next=/participer');
+    await page.getByLabel(/adresse de courriel/i).fill(ACCOUNTS.employee.email);
+    await page.getByLabel(/mot de passe/i).fill(ACCOUNTS.employee.password);
+    await page.getByRole('button', { name: /se connecter/i }).click();
+    await expect(page).toHaveURL(/\/participer/);
+
+    await page.getByLabel(/code de votre ticket/i).fill('ZZZZZZZZZZ');
+    await page.getByRole('button', { name: /découvrir mon lot/i }).click();
+
+    await expect(page.getByText(/ne peut pas participer/i)).toBeVisible();
+    await expect(page.getByText(/réservé aux comptes clients/i)).toBeVisible();
+    // Et surtout : pas de page d'erreur.
+    await expect(page.getByText(/Internal Server Error/i)).toHaveCount(0);
+  });
+
   test('a valid code reveals the prize that was frozen at generation', async ({ page }) => {
     await signIn(page);
 
