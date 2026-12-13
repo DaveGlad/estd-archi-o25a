@@ -49,6 +49,12 @@ services:
       - --metrics.prometheus.entrypoint=metrics
       - --accesslog=true
       - --accesslog.format=json
+      # The dashboard, published on `proxy.` and behind authentication. It is the only
+      # place that answers "is there a router for this name at all", which is the first
+      # question every routing and TLS incident on this host has turned out to be.
+      # `--api.insecure` is deliberately NOT used: it opens the dashboard on a port with
+      # no authentication whatsoever.
+      - --api.dashboard=true
     ports:
       - '80:80'
       - '443:443'
@@ -63,6 +69,36 @@ services:
     logging:
       driver: json-file
       options: { max-size: '10m', max-file: '3' }
+    labels:
+      traefik.enable: 'true'
+      traefik.docker.network: ${EDGE_NETWORK:-edge}
+
+      # THE SHARED AUTHENTICATION, DECLARED HERE BECAUSE THIS IS THE TRAEFIK THAT RUNS.
+      #
+      # Prometheus and this dashboard are the two tools of the estate with no login of
+      # their own, and both answer questions about the whole of it: which targets are
+      # watched, which routers are loaded, which certificates were issued. Published
+      # without a password they are a map of the infrastructure, and Prometheus runs with
+      # `--web.enable-lifecycle`, so its reload endpoint would be open too.
+      #
+      # It has to be declared on a container that EXISTS. Traefik reads labels from every
+      # running container and a middleware defined on one can be used by a router on
+      # another, as `name@docker` -- but a middleware declared on a container that is
+      # never started is simply not there, and the router referencing it answers 404 with
+      # nothing in the logs to say why. ../compose.workflow.yml also declares a traefik
+      # service, for the day the whole stack fits on one machine; it is NOT the one
+      # running here, see the header of this file.
+      #
+      # The hash lives in the env file on the host, never in the repository:
+      #   htpasswd -nbB supervision '<mot de passe>'
+      traefik.http.middlewares.supervision-auth.basicauth.users: ${WORKFLOW_BASIC_AUTH}
+      traefik.http.middlewares.supervision-auth.basicauth.realm: Supervision Furious Ducks
+
+      traefik.http.routers.traefik-dashboard.rule: Host(`proxy.${WORKFLOW_DOMAIN}`)
+      traefik.http.routers.traefik-dashboard.entrypoints: websecure
+      traefik.http.routers.traefik-dashboard.tls.certresolver: letsencrypt
+      traefik.http.routers.traefik-dashboard.service: api@internal
+      traefik.http.routers.traefik-dashboard.middlewares: supervision-auth@docker
 
 networks:
   edge:

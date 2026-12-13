@@ -49,13 +49,43 @@ fi
 
 readonly PROJECT="theetiptop-${ENVIRONMENT}"
 
-# Only production is published. One hostname resolves today, and compose.prod.yml names
-# its Traefik routers literally -- two environments from the same file would declare the
-# same router twice, and Traefik keeps whichever container started last. dev and preprod
-# therefore run unrouted, reachable from the host and from nothing else.
+# Only production is published. compose.prod.yml names its Traefik routers literally --
+# two environments from the same file would declare the same router twice, and Traefik
+# keeps whichever container started last. dev and preprod therefore run unrouted,
+# reachable from the host and from nothing else.
+#
+# HOW PRODUCTION IS ROUTED IS DECIDED BY THE ENV FILE, NOT BY THIS SCRIPT.
+#
+# compose.prod.yml is the target shape: three subdomains, three certificates, a cookie
+# scoped to the parent domain. compose.singlehost.yml is the fallback written for the
+# months when only the provider's own hostname resolved, and it serves the three
+# applications from one name behind path prefixes.
+#
+# The signal is SINGLE_HOST. It is the only variable the fallback needs and the target
+# shape has no use for, so its presence in the env file *is* the statement "this host has
+# no real domain yet". Deciding from it rather than from a flag passed on the command line
+# means the switch happens by editing the file that holds the hostnames, in one place,
+# instead of by remembering to pass an argument -- and it means an operator who has not
+# finished the DNS cannot accidentally deploy routers for names that do not resolve.
+#
+# Ordering matters on the way in: SITE_HOST, API_HOST, ADMIN_HOST and COOKIE_DOMAIN must
+# already be correct in the env file before SINGLE_HOST is removed, or compose.prod.yml
+# renders `Host(``)` and Traefik loads a router that matches nothing.
 COMPOSE_FILES=(-f "$COMPOSE_FILE")
 if [[ "$ENVIRONMENT" == "prod" ]]; then
-  COMPOSE_FILES+=(-f "${COMPOSE_DIR}/compose.singlehost.yml")
+  # Read from the env file rather than the ambient environment: this script is normally
+  # run by Jenkins, whose own environment has nothing to do with the target host's.
+  if grep -qE '^[[:space:]]*SINGLE_HOST[[:space:]]*=[[:space:]]*[^[:space:]]' "$ENV_FILE"; then
+    echo "    routage : hote unique (SINGLE_HOST), prefixes de chemin"
+    COMPOSE_FILES+=(-f "${COMPOSE_DIR}/compose.singlehost.yml")
+  else
+    echo "    routage : sous-domaines (compose.prod.yml seul)"
+    # Fail here rather than let Traefik publish a router matching the empty string.
+    for requis in SITE_HOST API_HOST ADMIN_HOST COOKIE_DOMAIN; do
+      grep -qE "^[[:space:]]*${requis}[[:space:]]*=[[:space:]]*[^[:space:]]" "$ENV_FILE" \
+        || die "${requis} est vide dans ${ENV_FILE}, et SINGLE_HOST n'est pas defini : refus de deployer des routeurs sans nom"
+    done
+  fi
 else
   COMPOSE_FILES+=(-f "${COMPOSE_DIR}/compose.norouting.yml")
 fi
