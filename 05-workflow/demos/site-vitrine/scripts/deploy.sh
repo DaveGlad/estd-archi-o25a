@@ -14,7 +14,7 @@ set -Eeuo pipefail
 ENVIRONMENT="${1:?usage: deploy.sh <dev|prod> <tag>}"
 TAG="${2:?usage: deploy.sh <dev|prod> <tag>}"
 
-REGISTRY="${REGISTRY:-srv1581779.hstgr.cloud}"
+REGISTRY="${REGISTRY:-registry.wk-archi-o25a-15m-g3.fr}"
 IMAGE="${REGISTRY}/demo/site-vitrine:${TAG}"
 CONTAINER="demo-site-vitrine-${ENVIRONMENT}"
 

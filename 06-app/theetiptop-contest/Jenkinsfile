@@ -64,17 +64,25 @@ pipeline {
     // only one of the two builds images for a routing that is not in place.
     PROD_SINGLE_HOST  = ''
 
-    // The registry moves separately, and later.
+    // The registry is NOT a separate migration, and assuming it was cost a red build.
     //
-    // It is not coupled to the switch above: `registry.wk-archi-…` needs its own
-    // certificate and its own Traefik router on the workflow stack, and until that exists
-    // a build that pushes there fails with no images to show for it. The provider's
-    // hostname keeps resolving and keeps its certificate, so leaving it here costs
-    // nothing and decouples two migrations that have no reason to happen at once.
+    // The reasoning here used to be that `registry.wk-archi-…` needed its own certificate
+    // before anything could push to it, so the provider's hostname could stay a while
+    // longer. That is backwards: the registry is a service of the WORKFLOW stack, and the
+    // moment that stack is brought up without its single-host override, the registry stops
+    // answering on the old name. There is no window in which both work.
+    //
+    // Build 57 proved it. Everything passed, and `Push to registry` died on
+    //   login attempt to http://srv1581779.hstgr.cloud/v2/ failed with status: 404
+    // because Traefik no longer had a route for it there.
     //
     // A registry answers on `/v2` at the ROOT of a host and supports no path prefix,
     // which is why it gets a subdomain of its own rather than a path.
-    REGISTRY          = 'srv1581779.hstgr.cloud'
+    // Written out rather than interpolated from WORKFLOW_DOMAIN above. Declarative
+    // resolves `environment` entries in order and a later one can reference an earlier
+    // one, but the failure mode of getting that wrong is an empty hostname discovered
+    // nine minutes into a build, and this value changes once a year at most.
+    REGISTRY          = 'registry.wk-archi-o25a-15m-g3.fr'
     IMAGE_NAMESPACE   = 'theetiptop'
     // TAG is NOT defined here, and that is the fix rather than an oversight.
     //
