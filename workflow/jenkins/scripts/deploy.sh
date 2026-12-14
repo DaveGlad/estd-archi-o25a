@@ -213,3 +213,55 @@ if [[ -n "${REGISTRY:-}" ]]; then
 else
   echo "    retention des images ignoree : REGISTRY n'est pas defini"
 fi
+
+# PLAFOND SUR LE CACHE DE CONSTRUCTION.
+#
+# C'est la quatrieme fois que le disque sature sur cette machine, et la premiere fois qu'il
+# emporte la PRODUCTION. Les trois premieres n'avaient tue que des builds. La quatrieme a
+# rempli les 99 Go a 100 %, Redis n'a plus pu ecrire son fichier de persistance :
+#
+#   # Short write while writing to the AOF file: (nwritten=1522, expected=2054)
+#
+# A partir de la, l'API repond 503 sur /health, Traefik la retire du routage, et toutes ses
+# routes renvoient un 404 qui ne ressemble a rien de connu. Le site est debout, l'API est
+# debout, et personne ne peut se connecter. Le chemin entre la cause et le symptome fait
+# quatre maillons, et aucun ne dit "plus de place".
+#
+# La retention ci-dessus borne les IMAGES, pas le cache. Or le cache est le plus gros
+# poste : 8,4 Go au moment de l'incident, contre 10 Go d'images reclamables. Il remonte a
+# ce niveau en quelques builds, parce que chaque build en ajoute et que rien n'en retire.
+#
+# `--keep-storage` garde les entrees les plus recemment utilisees jusqu'a la limite et
+# supprime le reste. Un build garde donc son cache chaud, et le cache froid ne s'accumule
+# plus.
+#
+# LA LIMITE EST CALEE SUR L'ESPACE LIBRE, PAS SUR LE CONFORT DU BUILD.
+#
+# Le premier chiffre essaye ici etait 10 Go, parce que le cache se stabilise autour de 8 Go
+# pour un cycle complet des quatre images. C'etait faux de raisonnement : apres l'incident
+# il restait 5,6 Go libres sur le disque, et autoriser 10 Go de cache aurait rempli le
+# disque exactement comme la nuit meme. Un plafond au-dessus de l'espace disponible ne
+# plafonne rien.
+#
+# 4 Go tient dans ce qui reste, avec de la marge pour les couches intermediaires d'un build
+# en cours. Le prix est un cache plus souvent froid, donc des builds de douze a dix-huit
+# minutes au lieu de huit. C'est le bon echange : un build lent est une gene, un disque
+# plein coupe la production.
+#
+# A reviser le jour ou la machine grossit, ou le jour ou dev et preprod cessent de
+# cohabiter avec la production sur 99 Go.
+echo "==> plafond du cache de construction"
+if docker builder prune -f --keep-storage 4GB > /dev/null 2>&1; then
+  echo "    cache borne a 4 Go"
+else
+  echo "    plafond ignore (concurrent avec un autre build), reporte au prochain"
+fi
+
+# Et on dit ou on en est. Le disque est la seule panne recurrente de cette machine, et la
+# seule dont le symptome ne nomme jamais la cause : l'ecrire dans le journal du
+# deploiement, c'est le seul endroit ou quelqu'un la verra avant qu'elle morde.
+LIBRE_PCT="$(df --output=pcent / | tail -1 | tr -d ' %')"
+echo "    disque : $(df -h / | awk 'NR==2 {print $4" libres sur "$2", "$5" utilise"}')"
+if [[ -n "$LIBRE_PCT" && "$LIBRE_PCT" -ge 90 ]]; then
+  echo "    ATTENTION : au-dela de 90 %, Redis cesse d'ecrire et l'API tombe en 503." >&2
+fi
