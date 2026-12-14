@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Fraunces, Inter } from 'next/font/google';
 import './global.css';
 
+import { Analytics } from '../components/analytics/analytics';
 import { CookieBanner } from '../components/consent/cookie-banner';
 import { RevealObserver } from '../components/motion/reveal-observer';
 
@@ -81,6 +82,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             est la première chose tabulable, ce qui est la juste place d'une question qui
             ne bloque rien mais attend une réponse. */}
         <CookieBanner />
+        {/* Ne charge rien tant que la catégorie « audience » n'est pas accordée.
+            Voir lib/analytics.ts : la balise n'est pas dans le <head>, et c'est le
+            consentement qui l'y ajoute. */}
+        <Analytics />
         {children}
         <RevealObserver />
       </body>

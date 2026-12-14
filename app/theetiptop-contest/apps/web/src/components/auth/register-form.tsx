@@ -11,6 +11,7 @@ import { Input, Select } from '@theetiptop-contest/ui/input';
 import { signInWithPassword } from '@theetiptop-contest/api-client/auth';
 
 import { registerAction } from '../../app/(public)/inscription/actions';
+import { envoyer } from '../../lib/analytics';
 
 /**
  * Sign-up by form. One of the three methods the brief mandates.
@@ -48,6 +49,10 @@ export function RegisterForm({ next = '/participer' }: { next?: string }) {
         setEmailTaken(created.code === 'EMAIL_ALREADY_REGISTERED');
         return;
       }
+
+      // Le compte existe : l'evenement part ici, pas a la soumission. Compter les
+      // tentatives au lieu des inscriptions gonflerait le chiffre de tous les echecs.
+      envoyer({ nom: 'inscription' });
 
       const signedIn = await signInWithPassword(email, password);
 

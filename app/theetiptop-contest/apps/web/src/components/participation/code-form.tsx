@@ -7,6 +7,7 @@ import { Alert } from '@theetiptop-contest/ui/alert';
 import { Button, ButtonLink } from '@theetiptop-contest/ui/button';
 import { formatDate, formatDateTime, formatPrice } from '@theetiptop-contest/ui/utils';
 
+import { envoyer } from '../../lib/analytics';
 import { StubLine, TicketStub } from './ticket-stub';
 import {
   submitCodeAction,
@@ -41,6 +42,13 @@ export function CodeForm({ codeLength, minimumPurchaseCents }: CodeFormProps) {
     startTransition(async () => {
       const outcome = await submitCodeAction(code);
       setResult(outcome);
+
+      // Le lot voyage en parametre, comme le cahier des charges partie D le demande.
+      // Seulement sur un gain : un code inconnu ou deja joue n'est pas une
+      // participation, et le compter en ferait une.
+      if (outcome.outcome === 'WON') {
+        envoyer({ nom: 'participation', lot: outcome.prize.label });
+      }
       // Moves focus into the live region so a screen reader announces the outcome, rather
       // than leaving the user on a submit button whose page silently changed underneath.
       liveRef.current?.focus();

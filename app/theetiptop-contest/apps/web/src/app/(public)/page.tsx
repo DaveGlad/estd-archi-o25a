@@ -110,13 +110,19 @@ export default async function HomePage() {
               style={{ '--i': 3 } as CSSProperties}
               className="mt-9 flex flex-wrap gap-3"
             >
-              <ButtonLink href="/participer" size="lg" className="pression">
-                Saisir mon code
-                <ArrowRight
-                  className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </ButtonLink>
+              {/* `data-cta` plutot qu'un onClick : cette page est un composant SERVEUR,
+                  et la convertir en composant client pour compter un clic coûterait le
+                  rendu statique de l'accueil. Le composant Analytics ecoute les clics au
+                  niveau du document et remonte au plus proche `[data-cta]`. */}
+              <span data-cta="accueil-saisir-code">
+                <ButtonLink href="/participer" size="lg" className="pression">
+                  Saisir mon code
+                  <ArrowRight
+                    className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </ButtonLink>
+              </span>
               <ButtonLink
                 href="/jeu-concours/lots"
                 size="lg"
