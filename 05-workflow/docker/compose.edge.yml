@@ -100,6 +100,32 @@ services:
       traefik.http.routers.traefik-dashboard.service: api@internal
       traefik.http.routers.traefik-dashboard.middlewares: supervision-auth@docker
 
+      # THE COMMERCIAL NAME, REDIRECTED. And it needs a certificate of its own.
+      #
+      # `thétiptop.fr` is the brand's name; the site answers on the domain the brief
+      # imposes. Without a router here Traefik has no certificate for it and falls back to
+      # TRAEFIK DEFAULT CERT, so a visitor who types the brand name gets a browser
+      # security warning before any redirect can happen. A redirect served under a bad
+      # certificate is worse than no redirect: it teaches people to click through warnings.
+      #
+      # The rule carries the PUNYCODE form, `xn--thtiptop-c1a.fr`, because that is what
+      # arrives in the Host header. The accented spelling never travels on the wire.
+      #
+      # The router belongs to the proxy rather than to the web application: nothing of the
+      # application is involved, and putting it here means the redirect survives a
+      # deployment and does not wait for one. `noop@internal` is the service Traefik
+      # provides for a router whose whole job is to answer with a redirect.
+      traefik.http.routers.thetiptop-redirection.rule: Host(`xn--thtiptop-c1a.fr`) || Host(`www.xn--thtiptop-c1a.fr`)
+      traefik.http.routers.thetiptop-redirection.entrypoints: websecure
+      traefik.http.routers.thetiptop-redirection.tls.certresolver: letsencrypt
+      traefik.http.routers.thetiptop-redirection.service: noop@internal
+      traefik.http.routers.thetiptop-redirection.middlewares: vers-le-site@docker
+      # The path is kept, so thétiptop.fr/participer lands on the right page. `$$1` and not
+      # `$1`: Compose would read a single dollar as one of its own variables and drop it.
+      traefik.http.middlewares.vers-le-site.redirectregex.regex: ^https?://[^/]+/?(.*)$$
+      traefik.http.middlewares.vers-le-site.redirectregex.replacement: https://${SITE_DOMAIN}/$${1}
+      traefik.http.middlewares.vers-le-site.redirectregex.permanent: 'true'
+
 networks:
   edge:
     external: true
