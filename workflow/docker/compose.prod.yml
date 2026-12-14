@@ -115,6 +115,27 @@ services:
       traefik.http.routers.theetiptop-api.entrypoints: websecure
       traefik.http.routers.theetiptop-api.tls.certresolver: letsencrypt
       traefik.http.services.theetiptop-api.loadbalancer.server.port: '3333'
+
+      # `/metrics` N'EST PAS PUBLIC.
+      #
+      # Le routeur ci-dessus couvre tout l'hote, donc il servait aussi `/metrics`, qui
+      # expose 285 series : version de Node, boucle d'evenements, latence par route. Aucune
+      # donnee personnelle, mais une carte precise de ce qui tourne et de ce qui rame,
+      # offerte a qui la demande.
+      #
+      # Prometheus n'en a pas besoin par cette voie : il partage le reseau `edge` avec ce
+      # conteneur et le scrape par son nom, voir monitoring/prometheus.yml. L'exposition
+      # publique ne servait donc personne d'autre qu'un attaquant.
+      #
+      # Routeur dedie a priorite superieure : Traefik evalue de la plus haute a la plus
+      # basse, et une regle plus specifique ne gagne pas toute seule.
+      traefik.http.routers.theetiptop-api-metrics.rule: Host(`${API_HOST}`) && Path(`/metrics`)
+      traefik.http.routers.theetiptop-api-metrics.priority: '100'
+      traefik.http.routers.theetiptop-api-metrics.entrypoints: websecure
+      traefik.http.routers.theetiptop-api-metrics.tls.certresolver: letsencrypt
+      traefik.http.routers.theetiptop-api-metrics.service: theetiptop-api
+      traefik.http.routers.theetiptop-api-metrics.middlewares: refus-metrics@docker
+      traefik.http.middlewares.refus-metrics.ipallowlist.sourcerange: 127.0.0.1/32
       #
       # ⚠️ Router names are LITERAL, not templated by environment, and that is a Compose
       # limitation rather than a choice: Compose interpolates variables in label VALUES

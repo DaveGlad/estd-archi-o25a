@@ -66,22 +66,38 @@ scrape_configs:
   #
   # One job per environment rather than one job with an `env` label, so a scrape failure
   # in preprod cannot be mistaken for one in production at a glance.
+  #
+  # SCRAPED BY CONTAINER NAME ON `edge`, NOT BY PUBLIC HOSTNAME.
+  #
+  # These targets used to be `api.dsp5-…`, `api.preprod.dsp5-…` and `api.dev.dsp5-…`. Only
+  # the first of the three ever existed: preprod and dev run unrouted, with no DNS record
+  # at all, so two of the three jobs could never succeed. On the server the file was worse
+  # still, it carried `g1` instead of `g3`, a group number that has never been ours, so
+  # the third failed too.
+  #
+  # Three targets permanently down means SiteDown and ApiDown permanently firing, and an
+  # alert that never stops is an alert nobody reads. That is how a real DiskFillingUp went
+  # unseen until the disk filled and took production down on 14 December.
+  #
+  # Prometheus and the three API containers all sit on the `edge` network, so Docker's
+  # embedded DNS resolves the container names. This keeps the metrics off the public
+  # internet and works identically for the three environments.
   - job_name: contest-api-prod
     metrics_path: /metrics
     static_configs:
-      - targets: ['api.dsp5-archi-o25a-15m-g3.fr:3333']
+      - targets: ['theetiptop-prod-api-1:3333']
         labels: { environment: prod }
 
   - job_name: contest-api-preprod
     metrics_path: /metrics
     static_configs:
-      - targets: ['api.preprod.dsp5-archi-o25a-15m-g3.fr:3333']
+      - targets: ['theetiptop-preprod-api-1:3333']
         labels: { environment: preprod }
 
   - job_name: contest-api-dev
     metrics_path: /metrics
     static_configs:
-      - targets: ['api.dev.dsp5-archi-o25a-15m-g3.fr:3333']
+      - targets: ['theetiptop-dev-api-1:3333']
         labels: { environment: dev }
 
   # --- the datastores --------------------------------------------------------
