@@ -64,6 +64,11 @@ pipeline {
     // only one of the two builds images for a routing that is not in place.
     PROD_SINGLE_HOST  = ''
 
+    // Identifiant de mesure Google Analytics 4, utilise uniquement par le build de
+    // production. Ce n'est pas un secret : il voyage dans le bundle navigateur de toute
+    // facon, et il est visible dans le code source de n'importe quelle page du site.
+    GA_MEASUREMENT_ID = 'G-ZD73MP4G1E'
+
     // The registry is NOT a separate migration, and assuming it was cost a red build.
     //
     // The reasoning here used to be that `registry.wk-archi-…` needed its own certificate
@@ -370,6 +375,19 @@ pipeline {
             def prodSite = prodSingleHost ? "https://${prodSingleHost}" : "https://${env.SITE_DOMAIN}"
             def prodApi = prodSingleHost ? "https://${prodSingleHost}" : "https://api.${env.SITE_DOMAIN}"
 
+            // LA MESURE D'AUDIENCE N'EST ACTIVE QU'EN PRODUCTION.
+            //
+            // `NEXT_PUBLIC_*` est un argument de BUILD chez Next : la valeur est inscrite
+            // dans le bundle navigateur au moment de la compilation, pas lue a l'execution.
+            // La poser dans le fichier d'environnement de la machine ne suffirait pas, le
+            // bundle ne la verrait jamais. C'est le meme piege que le basePath du
+            // back-office, qui avait servi 404 pendant quatre releases.
+            //
+            // Vide ailleurs qu'en production, et c'est voulu : dev et preproduction
+            // enverraient le trafic des tests dans la propriete du client. Vide,
+            // lib/analytics.ts ne charge aucun script et n'envoie rien.
+            def mesureGa = envName == 'prod' ? (env.GA_MEASUREMENT_ID ?: '') : ''
+
             def apiUrl = [
               prod: prodApi,
               dev: 'http://127.0.0.1:3133',
@@ -434,6 +452,7 @@ pipeline {
                 --build-arg GIT_COMMIT=\$TAG \
                 --build-arg NEXT_PUBLIC_API_URL=${apiUrl} \
                 --build-arg NEXT_PUBLIC_SITE_URL=${siteUrl} \
+                --build-arg NEXT_PUBLIC_GA_MEASUREMENT_ID=${mesureGa} \
                 -t \$REGISTRY/\$IMAGE_NAMESPACE/web:\$TAG-${envName} .
 
               docker build --pull -f ../../workflow/docker/Dockerfile.admin \

@@ -34,8 +34,14 @@ WORKDIR /app
 # obvious localhost URL in the browser rather than a silently broken deployment.
 ARG NEXT_PUBLIC_API_URL=http://localhost:3333
 ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
+# L'identifiant de mesure Google Analytics. VIDE par defaut, et c'est le comportement
+# voulu partout sauf en production : sans valeur, lib/analytics.ts ne charge aucun script
+# et n'envoie aucun evenement. Les environnements de dev et de preproduction ne polluent
+# donc pas la propriete du client avec le trafic des tests.
+ARG NEXT_PUBLIC_GA_MEASUREMENT_ID=
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+ENV NEXT_PUBLIC_GA_MEASUREMENT_ID=$NEXT_PUBLIC_GA_MEASUREMENT_ID
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
