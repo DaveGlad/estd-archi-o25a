@@ -38,6 +38,31 @@
 const TIMEOUT_MS = 20_000;
 
 /**
+ * How long a name is allowed to take before it answers at all.
+ *
+ * A HOSTNAME SERVED FOR THE FIRST TIME HAS NO CERTIFICATE YET.
+ *
+ * Traefik asks Let's Encrypt for one when the first request for that name arrives, and the
+ * TLS-ALPN exchange takes a few seconds. This check runs two seconds after the containers
+ * report healthy, so on the deployment that introduces a new hostname it arrives first and
+ * the handshake fails. `fetch` reports that as a flat "fetch failed", indistinguishable
+ * from a dead server.
+ *
+ * It happened on v1.0.8, the move to the real domains: `deploy.sh` printed
+ * "prod is running v1.0.8", and this file then reported five failures on a production that
+ * answered every one of them correctly a minute later. A green deployment marked FAILURE
+ * is worse than a red one, because the next person reads it as "do not trust the deploy".
+ *
+ * So a CONNECTION failure is retried, and a wrong STATUS CODE is not. The distinction is
+ * the whole point: 404 on the back office means the image carries the wrong basePath, and
+ * retrying it for ninety seconds would only delay the bad news.
+ */
+const ATTENTE_TLS_MS = 90_000;
+const PAUSE_MS = 3_000;
+
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
  * What must answer, and with what.
  *
  * TWO SHAPES, AND THE CHECK HAS TO KNOW WHICH ONE IT IS LOOKING AT.
@@ -112,6 +137,26 @@ async function fetchWithTimeout(url) {
   }
 }
 
+/**
+ * Fetches, retrying only while the host refuses to talk at all.
+ *
+ * Returns the response as soon as one arrives, whatever its status. The caller decides
+ * whether that status is acceptable, and it never gets a second chance to be wrong.
+ */
+async function fetchAvecAttente(url, limiteMs) {
+  const limite = Date.now() + limiteMs;
+  let derniere;
+  for (;;) {
+    try {
+      return await fetchWithTimeout(url);
+    } catch (error) {
+      derniere = error;
+      if (Date.now() + PAUSE_MS >= limite) throw derniere;
+      await dormir(PAUSE_MS);
+    }
+  }
+}
+
 /** `--api <url>` / `--admin <url>`, each falling back to the site's own origin. */
 function lireArguments(argv) {
   const sansSlash = (u) => u.replace(/\/+$/, '');
@@ -142,6 +187,7 @@ async function main() {
   }
 
   const { sousDomaines, checks } = checksFor(cibles);
+  const vues = new Set();
   const assetCheck = assetCheckFor(cibles, sousDomaines);
   const failures = [];
 
@@ -156,7 +202,11 @@ async function main() {
     const etiquette = `${check.origin.replace(/^https?:\/\//, '')}${check.path}`;
     let status;
     try {
-      status = (await fetchWithTimeout(`${check.origin}${check.path}`)).status;
+      // Only the first call to a given origin waits: once one name has answered, the
+      // certificate is there and a later timeout is a real one.
+      const attente = vues.has(check.origin) ? 0 : ATTENTE_TLS_MS;
+      vues.add(check.origin);
+      status = (await fetchAvecAttente(`${check.origin}${check.path}`, attente)).status;
     } catch (error) {
       failures.push(`${check.what} (${etiquette}) : injoignable, ${error.message}`);
       console.log(`    ECHEC  ${etiquette.padEnd(46)} injoignable`);
@@ -173,7 +223,7 @@ async function main() {
 
   try {
     const markup = await (
-      await fetchWithTimeout(`${assetCheck.origin}${assetCheck.path}`)
+      await fetchAvecAttente(`${assetCheck.origin}${assetCheck.path}`, ATTENTE_TLS_MS)
     ).text();
 
     if (!markup.includes(assetCheck.needle)) {
