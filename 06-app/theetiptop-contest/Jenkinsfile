@@ -42,10 +42,47 @@ pipeline {
   }
 
   environment {
-    // The single host, because that is the only name that resolves today. The registry
-    // answers on its `/v2` path -- see 05-workflow/compose.workflow-singlehost.yml. It
-    // moves back to registry.wk-archi-… the day that domain is bought.
-    REGISTRY          = 'srv1581779.hstgr.cloud'
+    // --- Les noms, au même endroit --------------------------------------------------
+    //
+    // The two domains the brief imposes, carrying the class and the group number. Both
+    // are registered, and all thirteen names resolve to the VPS.
+    SITE_DOMAIN       = 'dsp5-archi-o25a-15m-g3.fr'
+    WORKFLOW_DOMAIN   = 'wk-archi-o25a-15m-g3.fr'
+
+    // THE PRODUCTION ROUTING SWITCH. Read the long comment in the Configure stage.
+    //
+    // Non-empty: production is served from this ONE hostname, with the API on `/v1`, the
+    // back office on `/backoffice`, and the admin image built with that basePath.
+    // Empty: the three subdomains of compose.prod.yml, each with its own certificate.
+    //
+    // Emptied on 13 December 2026, in the same move as the host's env file: SINGLE_HOST
+    // is commented out there, and SITE_HOST, API_HOST, ADMIN_HOST and COOKIE_DOMAIN now
+    // carry the real names. The two halves are one change and must not be separated --
+    // see 05-workflow/scripts/basculer-domaines.sh, which performs the host half.
+    //
+    // To go back: restore the value here AND uncomment SINGLE_HOST on the host. Doing
+    // only one of the two builds images for a routing that is not in place.
+    PROD_SINGLE_HOST  = ''
+
+    // The registry is NOT a separate migration, and assuming it was cost a red build.
+    //
+    // The reasoning here used to be that `registry.wk-archi-…` needed its own certificate
+    // before anything could push to it, so the provider's hostname could stay a while
+    // longer. That is backwards: the registry is a service of the WORKFLOW stack, and the
+    // moment that stack is brought up without its single-host override, the registry stops
+    // answering on the old name. There is no window in which both work.
+    //
+    // Build 57 proved it. Everything passed, and `Push to registry` died on
+    //   login attempt to http://srv1581779.hstgr.cloud/v2/ failed with status: 404
+    // because Traefik no longer had a route for it there.
+    //
+    // A registry answers on `/v2` at the ROOT of a host and supports no path prefix,
+    // which is why it gets a subdomain of its own rather than a path.
+    // Written out rather than interpolated from WORKFLOW_DOMAIN above. Declarative
+    // resolves `environment` entries in order and a later one can reference an earlier
+    // one, but the failure mode of getting that wrong is an empty hostname discovered
+    // nine minutes into a build, and this value changes once a year at most.
+    REGISTRY          = 'registry.wk-archi-o25a-15m-g3.fr'
     IMAGE_NAMESPACE   = 'theetiptop'
     // TAG is NOT defined here, and that is the fix rather than an oversight.
     //
@@ -311,15 +348,35 @@ pipeline {
             // The API is published on the single host, on the SAME ORIGIN as the site:
             // Traefik routes `/v1`, `/api/auth`, `/docs` and `/health` to it. Same origin
             // is also what makes the session work with no cookie-domain juggling at all.
-            // These two lines move back to the real domain the day it resolves, together
-            // with the registry hostname a few lines above.
+            //
+            // ONE SWITCH FOR THE THREE THINGS THAT MOVE TOGETHER.
+            //
+            // The production addresses, the back office's basePath and the routing in
+            // compose are not three decisions, they are one. Flipping the URLs without the
+            // basePath is what served a back office that answered 404 on every path for
+            // four releases, and the pipeline stayed green through all of them because
+            // nothing checked the back office from outside.
+            //
+            // So they are derived from a single value. `PROD_SINGLE_HOST` non-empty means
+            // "production is still on one hostname behind path prefixes"; empty means the
+            // three subdomains of compose.prod.yml. It is the same signal `deploy.sh`
+            // reads from the env file on the host, under the same name, on purpose.
+            //
+            // CHANGING IT HERE IS HALF THE MOVE. The host's /etc/theetiptop/env/.env.prod
+            // must drop SINGLE_HOST and carry SITE_HOST, API_HOST, ADMIN_HOST and
+            // COOKIE_DOMAIN in the same deployment, or the images are built for names
+            // Traefik is not serving.
+            def prodSingleHost = env.PROD_SINGLE_HOST?.trim()
+            def prodSite = prodSingleHost ? "https://${prodSingleHost}" : "https://${env.SITE_DOMAIN}"
+            def prodApi = prodSingleHost ? "https://${prodSingleHost}" : "https://api.${env.SITE_DOMAIN}"
+
             def apiUrl = [
-              prod: 'https://srv1581779.hstgr.cloud',
+              prod: prodApi,
               dev: 'http://127.0.0.1:3133',
               preprod: 'http://127.0.0.1:3233',
             ][envName]
             def siteUrl = [
-              prod: 'https://srv1581779.hstgr.cloud',
+              prod: prodSite,
               dev: 'http://127.0.0.1:3100',
               preprod: 'http://127.0.0.1:3200',
             ][envName]
@@ -339,7 +396,12 @@ pipeline {
             // on their own ports with no prefix, and a basePath there would break them the
             // same way. The admin image is already tagged per environment, so the two can
             // differ without one overwriting the other.
-            def adminBasePath = envName == 'prod' ? '/backoffice' : ''
+            //
+            // And empty in production too once it moves to `admin.<domaine>`: on its own
+            // subdomain the back office is served from the root, so a leftover
+            // `/backoffice` prefix would reproduce the 404 it was added to fix, in the
+            // opposite direction. Hence the same switch as the URLs above.
+            def adminBasePath = (envName == 'prod' && prodSingleHost) ? '/backoffice' : ''
 
             // `--pull` and `--build-arg GIT_COMMIT` are the security gate, not hygiene.
             //
@@ -664,12 +726,25 @@ pipeline {
           //
           // No `--network host` here, unlike the warm-up: the point is to be an ordinary
           // visitor arriving over the internet, DNS and TLS included.
-          sh '''
-            docker run --rm \
-              --volumes-from "$(hostname)" -w "$PWD" \
-              furious-ducks/node-ci:1 \
-              node tools/smoke-prod.mjs https://srv1581779.hstgr.cloud
-          '''
+          //
+          // The addresses come from the same switch as the build inputs, so the check can
+          // never be looking at a shape the images were not built for -- which is the only
+          // way a backstop like this one gets to be reassuring and wrong at once.
+          script {
+            def singleHost = env.PROD_SINGLE_HOST?.trim()
+            def cibles = singleHost
+              ? "https://${singleHost}"
+              : "https://${env.SITE_DOMAIN}" +
+                " --api https://api.${env.SITE_DOMAIN}" +
+                " --admin https://admin.${env.SITE_DOMAIN}"
+
+            sh """
+              docker run --rm \
+                --volumes-from "\$(hostname)" -w "\$PWD" \
+                furious-ducks/node-ci:1 \
+                node tools/smoke-prod.mjs ${cibles}
+            """
+          }
         }
       }
     }

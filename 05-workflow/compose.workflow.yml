@@ -28,6 +28,22 @@ services:
 
   # ------------------------------------------------------------------ edge
   traefik:
+    # NOT STARTED BY DEFAULT, and the profile is what enforces it.
+    #
+    # On this host the proxy is extracted into docker/compose.edge.yml, because an 8 GB
+    # machine cannot carry the whole workflow stack beside three application
+    # environments. This service is the "when it all fits on one host" variant.
+    #
+    # Without a profile, `docker compose up` on this file tries to start it, it collides
+    # with the running proxy on port 80, and compose reports
+    # "Bind for 0.0.0.0:80 failed: port is already allocated" -- AFTER having recreated
+    # every other service. The stack ends up correct and the command ends up red, which
+    # is the worst of both: an operator cannot tell a failed deployment from a cosmetic
+    # one. It happened on the switch to the real domains.
+    #
+    # To run the full stack on a host that has no separate edge proxy:
+    #   docker compose --profile proxy-integre -f compose.workflow.yml up -d
+    profiles: ['proxy-integre']
     # MIT. Chosen over nginx for one property that matters here: it discovers containers
     # through Docker labels, so adding a tool to this file gives it a subdomain and a
     # certificate without editing a proxy configuration by hand. With seven tools plus
@@ -62,6 +78,12 @@ services:
       - --metrics.prometheus.entrypoint=metrics
       - --accesslog=true
       - --accesslog.format=json
+      # The dashboard, published on `proxy.` and behind the same authentication as
+      # Prometheus. It is the only place that answers "is there a router for this name at
+      # all", which is the first question every TLS and routing incident on this host has
+      # turned out to be. `--api.insecure` is deliberately NOT used: it would open the
+      # dashboard on a port with no authentication whatsoever.
+      - --api.dashboard=true
     ports:
       - '80:80'
       - '443:443'
@@ -73,6 +95,17 @@ services:
       - acme:/acme
     networks: [edge, metrics]
     logging: *default-logging
+    # NO Traefik labels here, and that is deliberate.
+    #
+    # On this machine the proxy is NOT started from this file: it is extracted into
+    # docker/compose.edge.yml, because the 8 GB host cannot carry the whole workflow stack
+    # beside three application environments. This service is the "when it all fits"
+    # variant, and it has never run.
+    #
+    # The `supervision-auth` middleware and the dashboard router therefore live on the
+    # edge file. Declaring them twice would put one of the two copies on a container that
+    # does not exist, and a router pointing at a middleware that was never registered
+    # answers 404 with nothing in the logs to explain it.
 
   # ------------------------------------------------------------------- SCM
   gitea:
@@ -143,6 +176,15 @@ services:
     restart: unless-stopped
     environment:
       JENKINS_OPTS: --prefix=
+      # The two public addresses casc reads, declared next to the routing that creates
+      # them. Jenkins is on its own subdomain here, so it is served from the root and the
+      # prefix above is empty; the single-host override sets all three to match `/ci`.
+      #
+      # Keeping them here rather than in casc/jenkins.yaml means a routing change is one
+      # file, not two that must agree. When they disagreed, Jenkins answered on an address
+      # it believed was somewhere else, and refused its own CLI calls for it.
+      JENKINS_PUBLIC_URL: https://jenkins.${WORKFLOW_DOMAIN}/
+      GITEA_PUBLIC_URL: https://git.${WORKFLOW_DOMAIN}
       # Setup wizard off: this instance is configured as code, and a wizard that waits for
       # a password in a log file is not something a rebuild should depend on.
       JAVA_OPTS: -Djenkins.install.runSetupWizard=false -Dhudson.model.DownloadService.noSignatureCheck=true
@@ -155,6 +197,27 @@ services:
       JENKINS_ADMIN_ID: ${JENKINS_ADMIN_ID:-admin}
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD}
       WORKFLOW_DOMAIN: ${WORKFLOW_DOMAIN}
+
+      # THE CREDENTIALS casc/jenkins.yaml DECLARES. They were missing here.
+      #
+      # `credentials:` in the CASC file reads `${REGISTRY_USER}` and three siblings from
+      # the CONTAINER's environment. They were defined in .env.workflow and never passed
+      # in, so Configuration as Code resolved them to the empty string on every start:
+      #
+      #   WARNING  Found unresolved variable 'REGISTRY_USER'. Will default to empty string
+      #
+      # The result is a Jenkins whose `registry-credentials` and `gitea-credentials`
+      # exist, are listed in the UI, and are blank. Nothing fails at startup. The failure
+      # surfaces much later, as a push to a registry that answers 401, or as a multibranch
+      # job that indexes zero branches from Gitea -- which looks exactly like a repository
+      # with no branches.
+      #
+      # Secrets, so they are read from the host's env file and never written in this
+      # repository.
+      REGISTRY_USER: ${REGISTRY_USER}
+      REGISTRY_PASSWORD: ${REGISTRY_PASSWORD}
+      GITEA_CI_USER: ${GITEA_CI_USER}
+      GITEA_CI_TOKEN: ${GITEA_CI_TOKEN}
     volumes:
       - jenkins-home:/var/jenkins_home
       # Jenkins builds Docker images, so it needs the daemon. NOT read-only here, unlike
@@ -220,8 +283,21 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
-    networks: [metrics]
+    # On `edge` as well as `metrics`, because it is now published. Scraping still happens
+    # over `metrics`: the exporters are not on `edge` and must not be.
+    networks: [metrics, edge]
     logging: *default-logging
+    labels:
+      traefik.enable: 'true'
+      traefik.docker.network: edge
+      traefik.http.routers.prometheus.rule: Host(`prometheus.${WORKFLOW_DOMAIN}`)
+      traefik.http.routers.prometheus.entrypoints: websecure
+      traefik.http.routers.prometheus.tls.certresolver: letsencrypt
+      # Prometheus has NO authentication of its own, and `--web.enable-lifecycle` above
+      # means `POST /-/reload` is reachable by anyone who can reach the port. Behind the
+      # shared middleware, declared on the traefik service.
+      traefik.http.routers.prometheus.middlewares: supervision-auth@docker
+      traefik.http.services.prometheus.loadbalancer.server.port: '9090'
 
   alertmanager:
     image: prom/alertmanager:v0.28.0

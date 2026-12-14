@@ -157,13 +157,24 @@ security:
 
 unclassified:
   location:
-    # The PATH, not a subdomain. Traefik routes this controller on
-    # `Host(single-host) && PathPrefix(/ci)`, and `ci.<domaine>` resolves nowhere. Every
-    # notification link pointed at a dead host, and the Jenkins CLI refused its own
+    # NOT WRITTEN HERE. Handed in by whichever compose file is deploying the stack.
+    #
+    # This value must match, character for character, the address Jenkins is actually
+    # reached on. When it did not, it produced two symptoms that look unrelated: every
+    # notification link pointed at a dead page, and the Jenkins CLI refused its own
     # requests with "Unexpected request origin (check your reverse proxy settings)",
     # because the origin it derives from this value did not match the one it was reached
-    # on. One wrong line, two symptoms that look unrelated.
-    url: "https://${WORKFLOW_DOMAIN}/ci/"
+    # on.
+    #
+    # The address depends on the arrangement, and the arrangement is decided by the
+    # compose file, not by this one:
+    #   compose.workflow.yml             https://jenkins.<domaine>/
+    #   compose.workflow-singlehost.yml  https://<hote-unique>/ci/
+    #
+    # Reading it from the environment is what stops this file from having to be edited in
+    # step with a routing change it cannot see. Note that Configuration as Code expands
+    # `${…}` itself, from the container's environment.
+    url: "${JENKINS_PUBLIC_URL}"
     # Build notifications link back here. An absolute URL that is wrong sends everyone to a
     # dead page from every failure email.
     adminAddress: "ci@${WORKFLOW_DOMAIN}"
@@ -283,7 +294,7 @@ jobs:
         branchSources {
           git {
             id('demo-site-vitrine')
-            remote('https://${WORKFLOW_DOMAIN}/git/furious-ducks/demo-site-vitrine.git')
+            remote('${GITEA_PUBLIC_URL}/furious-ducks/demo-site-vitrine.git')
             credentialsId('gitea-credentials')
           }
         }
@@ -310,7 +321,7 @@ jobs:
         branchSources {
           git {
             id('demo-app-mobile')
-            remote('https://${WORKFLOW_DOMAIN}/git/furious-ducks/demo-app-mobile.git')
+            remote('${GITEA_PUBLIC_URL}/furious-ducks/demo-app-mobile.git')
             credentialsId('gitea-credentials')
           }
         }

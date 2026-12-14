@@ -1,7 +1,13 @@
 /**
  * Checks a deployed environment from the outside, over its real public URL.
  *
+ *   # one hostname, path prefixes
  *   node tools/smoke-prod.mjs https://srv1581779.hstgr.cloud
+ *
+ *   # three subdomains, one certificate each
+ *   node tools/smoke-prod.mjs https://dsp5-archi-o25a-15m-g3.fr \
+ *     --api https://api.dsp5-archi-o25a-15m-g3.fr \
+ *     --admin https://admin.dsp5-archi-o25a-15m-g3.fr
  *
  * Called by the pipeline immediately after the production deployment. Unlike every other
  * test in this repository it asserts nothing about behaviour: it asks whether the three
@@ -34,30 +40,67 @@ const TIMEOUT_MS = 20_000;
 /**
  * What must answer, and with what.
  *
- * `/backoffice/connexion` carries the prefix on purpose: the bug this file exists for was
- * invisible to any check that did not. Redirects are followed, because the public site
- * legitimately redirects a trailing slash, and the question here is whether a visitor
- * arrives somewhere, not how many hops it took.
+ * TWO SHAPES, AND THE CHECK HAS TO KNOW WHICH ONE IT IS LOOKING AT.
+ *
+ * On one hostname the API lives on `/v1` and the back office under `/backoffice`, and the
+ * prefix is baked into the admin image at compile time. On three subdomains each
+ * application is served from the root of its own name, and that same prefix must be
+ * ABSENT. The two mistakes are symmetric, they produce the identical symptom -- a login
+ * page that answers 404 on every path -- and the pipeline was green through four releases
+ * of the first one.
+ *
+ * So the shape is passed in rather than assumed, and the expectations follow it.
+ *
+ * Redirects are followed: the public site legitimately redirects a trailing slash, and the
+ * question here is whether a visitor arrives somewhere, not how many hops it took.
  */
-const CHECKS = [
-  { path: '/', expect: 200, what: 'site public' },
-  { path: '/health', expect: 200, what: 'sante de l API' },
-  { path: '/v1/contest', expect: 200, what: 'API du concours' },
-  { path: '/backoffice/connexion', expect: 200, what: 'back-office' },
-];
+function checksFor({ site, api, admin }) {
+  const sousDomaines = api !== site || admin !== site;
+  return {
+    sousDomaines,
+    checks: [
+      { origin: site, path: '/', expect: 200, what: 'site public' },
+      { origin: api, path: '/health', expect: 200, what: 'sante de l API' },
+      { origin: api, path: '/v1/contest', expect: 200, what: 'API du concours' },
+      {
+        origin: admin,
+        path: sousDomaines ? '/connexion' : '/backoffice/connexion',
+        expect: 200,
+        what: 'back-office',
+      },
+    ],
+  };
+}
 
 /**
- * The back office's assets have to carry the prefix too.
+ * The back office's assets have to match its routing.
  *
- * A `basePath` that is set for routing but missing from the asset URLs gives a login page
- * that returns 200 and renders unstyled, with every script 404ing. The page would pass the
- * status check above and be useless, so the markup is read as well.
+ * A `basePath` set for routing but missing from the asset URLs gives a login page that
+ * returns 200 and renders unstyled, with every script 404ing. It would pass the status
+ * check above and be useless, so the markup is read as well.
+ *
+ * `absent` is the other half, and it is the one the move to subdomains can break: an admin
+ * image still built with `/backoffice` and served from the root of `admin.<domaine>` emits
+ * `/backoffice/_next/...` for assets that live at `/_next/...`. Asserting only that
+ * `/_next/` appears would not catch it, because `/backoffice/_next/` contains `/_next/`.
  */
-const ASSET_PREFIX_CHECK = {
-  path: '/backoffice/connexion',
-  needle: '/backoffice/_next/',
-  what: 'prefixe des ressources du back-office',
-};
+function assetCheckFor({ admin }, sousDomaines) {
+  return sousDomaines
+    ? {
+        origin: admin,
+        path: '/connexion',
+        needle: '/_next/',
+        absent: '/backoffice/_next/',
+        what: 'ressources du back-office, servies a la racine',
+      }
+    : {
+        origin: admin,
+        path: '/backoffice/connexion',
+        needle: '/backoffice/_next/',
+        absent: null,
+        what: 'prefixe des ressources du back-office',
+      };
+}
 
 async function fetchWithTimeout(url) {
   const controller = new AbortController();
@@ -69,50 +112,85 @@ async function fetchWithTimeout(url) {
   }
 }
 
+/** `--api <url>` / `--admin <url>`, each falling back to the site's own origin. */
+function lireArguments(argv) {
+  const sansSlash = (u) => u.replace(/\/+$/, '');
+  const positionnels = [];
+  const nommes = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--api' || argv[i] === '--admin') {
+      nommes[argv[i].slice(2)] = argv[i + 1];
+      i += 1;
+    } else {
+      positionnels.push(argv[i]);
+    }
+  }
+  const site = positionnels[0];
+  if (!site) return null;
+  return {
+    site: sansSlash(site),
+    api: sansSlash(nommes.api ?? site),
+    admin: sansSlash(nommes.admin ?? site),
+  };
+}
+
 async function main() {
-  const base = process.argv[2];
-  if (!base) {
-    console.error('usage: node tools/smoke-prod.mjs <base-url>');
+  const cibles = lireArguments(process.argv.slice(2));
+  if (!cibles) {
+    console.error('usage: node tools/smoke-prod.mjs <site-url> [--api <url>] [--admin <url>]');
     process.exit(2);
   }
 
-  const origin = base.replace(/\/+$/, '');
+  const { sousDomaines, checks } = checksFor(cibles);
+  const assetCheck = assetCheckFor(cibles, sousDomaines);
   const failures = [];
 
-  console.log(`  verification de ${origin}`);
+  console.log(
+    `  verification de ${cibles.site}` +
+      (sousDomaines ? `, ${cibles.api}, ${cibles.admin}  (sous-domaines)` : '  (hote unique)'),
+  );
 
-  for (const check of CHECKS) {
-    const url = `${origin}${check.path}`;
+  for (const check of checks) {
+    // The origin is printed with the path: on subdomains the same `/connexion` can come
+    // from two different hosts, and a line that shows only the path says nothing.
+    const etiquette = `${check.origin.replace(/^https?:\/\//, '')}${check.path}`;
     let status;
     try {
-      status = (await fetchWithTimeout(url)).status;
+      status = (await fetchWithTimeout(`${check.origin}${check.path}`)).status;
     } catch (error) {
-      failures.push(`${check.what} (${check.path}) : injoignable, ${error.message}`);
-      console.log(`    ECHEC  ${check.path.padEnd(26)} injoignable`);
+      failures.push(`${check.what} (${etiquette}) : injoignable, ${error.message}`);
+      console.log(`    ECHEC  ${etiquette.padEnd(46)} injoignable`);
       continue;
     }
 
     if (status === check.expect) {
-      console.log(`    ok     ${check.path.padEnd(26)} ${String(status)}  ${check.what}`);
+      console.log(`    ok     ${etiquette.padEnd(46)} ${String(status)}  ${check.what}`);
     } else {
-      failures.push(`${check.what} (${check.path}) : ${String(status)}, attendu ${String(check.expect)}`);
-      console.log(`    ECHEC  ${check.path.padEnd(26)} ${String(status)}, attendu ${String(check.expect)}`);
+      failures.push(`${check.what} (${etiquette}) : ${String(status)}, attendu ${String(check.expect)}`);
+      console.log(`    ECHEC  ${etiquette.padEnd(46)} ${String(status)}, attendu ${String(check.expect)}`);
     }
   }
 
   try {
-    const markup = await (await fetchWithTimeout(`${origin}${ASSET_PREFIX_CHECK.path}`)).text();
-    if (markup.includes(ASSET_PREFIX_CHECK.needle)) {
-      console.log(`    ok     ${'ressources'.padEnd(26)} ${ASSET_PREFIX_CHECK.needle}`);
-    } else {
+    const markup = await (
+      await fetchWithTimeout(`${assetCheck.origin}${assetCheck.path}`)
+    ).text();
+
+    if (!markup.includes(assetCheck.needle)) {
+      failures.push(`${assetCheck.what} : "${assetCheck.needle}" absent du HTML servi`);
+      console.log(`    ECHEC  ${'ressources'.padEnd(46)} ${assetCheck.needle} absent`);
+    } else if (assetCheck.absent && markup.includes(assetCheck.absent)) {
+      // The image still carries a basePath it must no longer have.
       failures.push(
-        `${ASSET_PREFIX_CHECK.what} : "${ASSET_PREFIX_CHECK.needle}" absent du HTML servi`,
+        `${assetCheck.what} : "${assetCheck.absent}" present, l'image porte encore NEXT_BASE_PATH`,
       );
-      console.log(`    ECHEC  ${'ressources'.padEnd(26)} ${ASSET_PREFIX_CHECK.needle} absent`);
+      console.log(`    ECHEC  ${'ressources'.padEnd(46)} ${assetCheck.absent} en trop`);
+    } else {
+      console.log(`    ok     ${'ressources'.padEnd(46)} ${assetCheck.needle}`);
     }
   } catch (error) {
-    failures.push(`${ASSET_PREFIX_CHECK.what} : illisible, ${error.message}`);
-    console.log(`    ECHEC  ${'ressources'.padEnd(26)} illisible`);
+    failures.push(`${assetCheck.what} : illisible, ${error.message}`);
+    console.log(`    ECHEC  ${'ressources'.padEnd(46)} illisible`);
   }
 
   if (failures.length > 0) {
@@ -121,7 +199,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`\n  ${String(CHECKS.length + 1)} verifications passees`);
+  console.log(`\n  ${String(checks.length + 1)} verifications passees`);
 }
 
 main().catch((error) => {

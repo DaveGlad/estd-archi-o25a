@@ -24,6 +24,12 @@ services:
       # Jenkins builds every link and every asset URL from this prefix. Without it the
       # page loads and every stylesheet 404s, which looks like a broken install.
       JENKINS_OPTS: --prefix=/ci
+      # The same two addresses as compose.workflow.yml, in the single-host shape. They
+      # must stay in step with the prefix above and with the Traefik rules below: Jenkins
+      # derives the origin it accepts from JENKINS_PUBLIC_URL, so a mismatch is not a
+      # cosmetic wrong link, it is a CLI that rejects its own requests.
+      JENKINS_PUBLIC_URL: https://${SINGLE_HOST}/ci/
+      GITEA_PUBLIC_URL: https://${SINGLE_HOST}/git
       JAVA_OPTS: >-
         -Djenkins.install.runSetupWizard=false
         -Dhudson.model.DownloadService.noSignatureCheck=true

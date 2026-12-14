@@ -32,7 +32,7 @@ pipeline {
 
   environment {
     // The single host, as on the client project: the registry answers on its `/v2` path.
-    REGISTRY        = 'srv1581779.hstgr.cloud'
+    REGISTRY        = 'registry.wk-archi-o25a-15m-g3.fr'
     IMAGE_NAMESPACE = 'demo'
     IMAGE_NAME      = 'site-vitrine'
     // The commit, never `latest`. `env.GIT_COMMIT` is not populated this early in a

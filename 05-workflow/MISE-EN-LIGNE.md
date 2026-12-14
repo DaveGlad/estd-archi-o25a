@@ -181,6 +181,58 @@ tiennent pas**. L'arbitrage à assumer, dans cet ordre :
 `bootstrap-vps.sh` mesure la RAM au démarrage et avertit sous 16 Go plutôt que de laisser
 découvrir le problème quand le tueur de mémoire arrête PostgreSQL en pleine écriture.
 
+## Basculer de l'hôte unique aux sous-domaines
+
+> Fait le 13 décembre 2026. Cette section décrit ce qui a réellement été exécuté.
+
+Le serveur a d'abord servi les trois applications depuis le nom de la machine chez
+l'hébergeur, derrière des préfixes de chemin. Le passage aux noms imposés par le sujet se
+fait en **deux moitiés qui ne se séparent pas**, parce que les URL du site et le `basePath`
+du back-office sont compilés dans les images :
+
+| Moitié | Où | Quoi |
+|---|---|---|
+| Machine | `/etc/theetiptop/env/.env.prod` | `SITE_HOST`, `API_HOST`, `ADMIN_HOST`, `COOKIE_DOMAIN` ; `SINGLE_HOST` commenté |
+| Dépôt | `06-app/theetiptop-contest/Jenkinsfile` | `PROD_SINGLE_HOST` vidé |
+
+`scripts/basculer-domaines.sh` fait la première, et refuse de commencer si l'un des onze
+noms ne résout pas vers cette machine — un certificat demandé sur un nom qui ne résout pas
+échoue, et les échecs comptent dans le quota Let's Encrypt, cinq par heure et par domaine.
+
+```bash
+sudo ./basculer-domaines.sh --verifier    # ne modifie rien
+sudo ./basculer-domaines.sh --appliquer
+```
+
+`deploy.sh` lit ensuite la présence de `SINGLE_HOST` pour choisir entre
+`compose.singlehost.yml` et `compose.prod.yml` seul, et **refuse de déployer** si les hôtes
+sont vides : sans cette garde, Traefik publierait un routeur `Host(``)`.
+
+Pour la pile workflow, c'est l'absence de la surcharge qui fait la bascule :
+
+```bash
+cd /opt/theetiptop/src/05-workflow
+docker compose -f compose.workflow.yml --env-file .env.workflow \
+  -p furious-ducks-workflow up -d
+```
+
+Trois pièges rencontrés, tous silencieux :
+
+- **Le proxy n'est pas dans la pile workflow.** Il est extrait dans
+  `docker/compose.edge.yml` faute de mémoire sur une machine de 8 Go. Un middleware
+  déclaré sur le Traefik de `compose.workflow.yml` n'existe donc pas, et le routeur qui le
+  référence répond 404 sans rien écrire dans les journaux.
+- **Compose interpole les `$` à l'intérieur des fichiers d'environnement.** Un hash bcrypt
+  y arrive tronqué. Doubler les `$`, puis vérifier avec
+  `docker compose config | grep basicauth.users`.
+- **Les variables que `casc` lit doivent être passées au conteneur Jenkins.** Les avoir
+  dans `.env.workflow` ne suffit pas : sans ligne dans `environment:`, Configuration as
+  Code les résout en chaîne vide et crée des identifiants vides, que l'interface affiche
+  comme présents.
+
+Google et Facebook : leurs URI de redirection pointent sur `$API_URL`. Elles sont à mettre
+à jour dans les deux consoles le jour où ces identifiants sont renseignés.
+
 ## Changer les domaines
 
 Les deux noms apparaissent dans une douzaine de fichiers. Une fois le numéro de groupe
