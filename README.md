@@ -1,46 +1,88 @@
-# ESTD ARCHI O25A (15M), projet de fin d'études
+# Thé Tip Top, jeu-concours et workflow CI/CD
 
-> Agence **Furious Ducks** (workflow CI/CD) + client **Thé Tip Top** (site jeu-concours)
-> Diplôme : Expert en Stratégie et Transformation Digitale, DSP5 Archi O25A
+> Agence **Furious Ducks** (workflow CI/CD) et client **Thé Tip Top** (site jeu-concours).
+> Projet de fin d'études, DSP5 Expert en Stratégie et Transformation Digitale.
+> ESTD ARCHI 15M, groupe 3.
 
-## Où on en est
+**Projet étudiant fictif.** La société Thé Tip Top et l'agence Furious Ducks sont des
+supports de formation. Aucun achat, aucune réservation et aucune participation réelle ne
+sont possibles.
 
-| | |
+## En ligne
+
+| | Adresse |
 |---|---|
-| **Date du jour** | 16 août 2026 |
-| **Prochaine échéance** | **31 août 2026 à 9h**, CDC et CST définitifs en PDF |
-| **Jours restants** | **15** |
-| **Statut** | Rendus du 26 mai et du 29 juin dépassés, voir `01-pilotage/PLANNING.md` |
+| Site public | <https://dsp5-archi-o25a-15m-g3.fr> |
+| API et documentation | <https://api.dsp5-archi-o25a-15m-g3.fr/docs> |
+| Back-office | <https://admin.dsp5-archi-o25a-15m-g3.fr> |
+| Jenkins | <https://jenkins.wk-archi-o25a-15m-g3.fr> |
+| Gitea | <https://git.wk-archi-o25a-15m-g3.fr> |
+| Grafana | <https://grafana.wk-archi-o25a-15m-g3.fr> |
+| Registry | <https://registry.wk-archi-o25a-15m-g3.fr> |
+| Prometheus | <https://prometheus.wk-archi-o25a-15m-g3.fr> |
+| Tableau Traefik | <https://proxy.wk-archi-o25a-15m-g3.fr> |
 
-## Structure
+Un sous-domaine par outil, chacun avec son certificat Let's Encrypt. `thétiptop.fr`, le nom
+commercial, redirige vers le site.
+
+## Ce que contient ce dépôt
 
 ```
-00-sujet/                        Les 6 PDF du sujet (source de vérité, ne pas modifier)
-01-pilotage/                     Planning, backlog, décisions, CR de réunion
-02-cahier-des-charges/           CDC Thé Tip Top : sections/, annexes/, assets/
-03-cahier-specifications-techniques/  CST Furious Ducks : sections/, annexes/, diagrammes/
-04-design/                       Logo, zoning, wireframes, maquettes, charte graphique
-05-workflow/                     Infra CI/CD : docker/, jenkins/, ansible/, docs/
-06-app/                          Site jeu-concours : api/, webapp/, db/, scripts/
-07-marketing/                    SEO, SMO, emailing, Google Analytics
-08-rendus/                       Livrables datés, nommés selon la convention imposée
-09-recherche/                    Benchmark concurrents, veille, étude de marché
+workflow/   Le workflow CI/CD : composes Docker, Jenkins en configuration as code,
+            supervision Prometheus/Grafana/Loki, sauvegardes, et les pipelines de
+            démonstration des deux autres formes de projet
+app/        Le site : API NestJS, site public et back-office Next.js, Prisma, et les
+            quatre suites de tests
 ```
 
-## Les documents de pilotage
+Les deux dossiers (cahier des charges, cahier des spécifications techniques), les maquettes
+et les livrables datés **ne sont pas dans ce dépôt**. Ils vivent dans les outils où ils sont
+produits et rendus. L'historique Git d'avant décembre 2026 les contient toujours.
 
-1. **`01-pilotage/PLANNING.md`** : le planning macro jusqu'à la soutenance
-2. **`01-pilotage/SPRINT-01-DOSSIERS.md`** : le plan jour par jour jusqu'au 31 août
-3. **`01-pilotage/BACKLOG.md`** : le backlog complet des tâches, à importer dans Trello ou Notion
-4. **`01-pilotage/REPARTITION.md`** : qui fait quoi, rendu par rendu, avec les relecteurs
-5. **`01-pilotage/AVANCEMENT.md`** : l'état d'avancement des deux dossiers
+## Démarrer en local
 
-## Règles non négociables
+```bash
+cd app/theetiptop-contest
+npm ci
+docker compose -f ../../workflow/docker/compose.dev.yml up -d   # postgres + redis
+npm run db:deploy && npm run db:seed && npm run codes:generate
+npx nx run-many -t serve
+```
 
-- **Nommage** : `ESTD ARCHI {n° classe} – G{n° groupe} – {Document}.pdf`
-- **Format dossiers** : A4 **portrait**, pagination **1/100** (pas « 1 »)
-- **Gantt** : MS Project ou GanttProject **obligatoire** (pas d'autre outil)
-- **Domaines** : `wk-archi-o25a-15M-G{n}.fr` (workflow) et `dsp5-archi-o25a-15M-G{n}.fr` (site)
-- **Mentions légales du site** : préciser « projet étudiant fictif, aucun achat ni réservation réel »
-- **Outil de suivi** (Trello/Notion) : accès **public** obligatoire, tenu à jour du début à la fin
-- Tout choix écrit dans un dossier doit être **justifié et quantifié**, et défendable **individuellement** en soutenance
+## Les tests
+
+```bash
+npm run test               # unitaires
+npm run test:integration   # contre une base peuplée
+npm run test:e2e           # fonctionnels, 3 navigateurs, serveurs démarrés par la suite
+npm run test:perf          # charge, k6
+```
+
+Les rapports sortent au format JUnit dans `reports/junit/` et remontent dans l'onglet
+**Tests** de chaque build Jenkins.
+
+## Le déploiement
+
+La branche déclenche le déploiement, jamais un bouton.
+
+| Événement | Environnement | Validation |
+|---|---|---|
+| Fusion dans `develop` | développement | automatique |
+| Fusion dans `release/*` | préproduction | automatique, puis seed et chauffe |
+| Étiquette `v*` sur `main` | production | validation humaine dans Jenkins |
+
+Le pipeline construit l'image une fois, la pousse dans le registry, et `deploy.sh` la tire
+depuis le registry. Il ne reconstruit jamais sur la cible : une image reconstruite sur le
+serveur n'est pas l'artefact testé.
+
+En cas d'échec, le script revient aux images précédentes. Il ne revient jamais sur le schéma
+de base de données. Une migration inversée sur des données vivantes transforme une panne en
+perte de données, et un retour de schéma est une restauration de sauvegarde, donc une
+décision humaine.
+
+Procédure complète : `workflow/MISE-EN-LIGNE.md`.
+
+## Branches
+
+GitFlow. `main` pour la production, `develop` pour l'intégration, puis `feature/*`,
+`release/*` et `hotfix/*`.

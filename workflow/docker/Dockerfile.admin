@@ -1,0 +1,139 @@
+# Back office: administrator dashboard and in-store employee screens. Next.js 16.
+#
+# Build context: the monorepo root, app/theetiptop-contest.
+#   docker build -f ../../workflow/docker/Dockerfile.admin \
+#     --build-arg NEXT_PUBLIC_API_URL=https://api.example.fr \
+#     -t theetiptop/admin:$TAG .
+#
+# Identical in shape to Dockerfile.web, and a separate file rather than a shared one with a
+# build argument. The two deploy to different hosts with different ingress rules, the back
+# office is not reachable from the public internet, so keeping them separate means a change
+# to one cannot silently alter the other.
+
+FROM node:24-alpine AS deps
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY apps/api/package.json ./apps/api/
+COPY apps/web/package.json ./apps/web/
+COPY apps/admin/package.json ./apps/admin/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/ui/package.json ./packages/ui/
+COPY packages/api-client/package.json ./packages/api-client/
+
+RUN npm ci --no-audit --no-fund
+
+# --------------------------------------------------------------------------- build
+FROM deps AS build
+
+WORKDIR /app
+
+ARG NEXT_PUBLIC_API_URL=http://localhost:3333
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
+# Path prefix, empty by default. The back office normally has its own subdomain; this is
+# for the case where a single hostname has to carry all three applications.
+ARG NEXT_BASE_PATH=
+ENV NEXT_BASE_PATH=$NEXT_BASE_PATH
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production
+
+COPY . .
+
+RUN npx prisma generate
+RUN npx nx build @theetiptop-contest/admin
+
+# ------------------------------------------------------------------------- runtime
+FROM node:24-alpine AS runtime
+
+# The base image's own packages, brought up to date, then `dumb-init`.
+#
+# `node:24-alpine` is rebuilt when Node moves, not when Alpine publishes a security fix,
+# so a freshly pulled copy can already carry vulnerabilities that upstream has patched.
+# The scan stage blocked the v1.0.1 release on seven HIGH findings in busybox, all with a
+# fix available, on images that had passed the same scan the day before: the only thing
+# that changed was Trivy's database. That is the gate doing its job, and the answer is to
+# take the fixes rather than to lower the threshold.
+#
+# It costs byte-for-byte reproducibility: two builds of one commit a month apart no longer
+# produce the same layer. For a runtime image that is the right way round. The application
+# code is pinned by the lock file and by the commit; the base is somebody else's security
+# surface, and shipping a known hole to keep a hash stable is the wrong trade.
+#
+# `dumb-init` so SIGTERM reaches Node.
+#
+# The ARG is a cache bust, not a value this stage uses. Without it `RUN apk --no-cache
+# upgrade` is an identical string on every build and Docker reuses the layer it resolved
+# the first time, so the paragraph above stops being true a week later. ARG scope is per
+# stage, so the declarations in the build stage above do nothing here. The other half is
+# `docker build --pull` in the Jenkinsfile. Reasoning in full in Dockerfile.api.
+ARG GIT_COMMIT=local
+RUN apk --no-cache upgrade && apk add --no-cache dumb-init
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3001
+ENV HOSTNAME=0.0.0.0
+
+WORKDIR /app
+
+COPY --from=build /app/apps/admin/.next/standalone ./
+COPY --from=build /app/apps/admin/.next/static ./apps/admin/.next/static
+COPY --from=build /app/apps/admin/public ./apps/admin/public
+
+# npm removed from the runtime image.
+#
+# Every HIGH finding Trivy reported on this image came from npm's own bundled
+# dependencies -- undici and brace-expansion inside
+# /usr/local/lib/node_modules/npm -- and not from a single line of this project's code.
+# The base image ships a package manager that the container never uses: dependencies are
+# installed at build time, and the entrypoint is `node`.
+#
+# Removing it clears six HIGH vulnerabilities at once, shrinks the image, and takes a
+# package manager out of a production container. A process that gets remote code
+# execution can no longer install anything.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+ && rm -rf /root/.npm /home/node/.npm
+
+# The incremental render cache, created and owned by the user that will write to it.
+#
+# Next.js writes `.next/cache` at RUNTIME for every incrementally regenerated page. The
+# image copies `.next` as root, and the container runs as `node`, so the first revalidation
+# fails with EACCES on mkdir. The page then throws and the browser gets "Application error:
+# a server-side exception has occurred" -- which reads like an application bug and is a
+# directory permission.
+#
+# It surfaces minutes after a deploy, not at startup, because the first render succeeds and
+# only the cache write fails.
+RUN mkdir -p /app/apps/admin/.next/cache \
+ && chown -R node:node /app/apps/admin/.next
+
+USER node
+
+EXPOSE 3001
+
+# The prefix has to be known HERE too, and it is not inherited.
+#
+# The build stage above declares NEXT_BASE_PATH, but this runtime stage starts from a fresh
+# `FROM`, and ARG and ENV do not cross a stage boundary. Without this the probe below asks
+# for a path the application no longer serves.
+ARG NEXT_BASE_PATH=
+ENV NEXT_BASE_PATH=$NEXT_BASE_PATH
+
+# `/connexion` rather than `/`: the root redirects to the dashboard, which redirects an
+# anonymous caller to `/connexion`. Probing the login page directly is one hop and gives an
+# unambiguous 200.
+#
+# `< 400`, NOT `< 500`, and the difference is the whole value of this probe. Under the old
+# threshold the production back office was reported healthy for hours while answering 404
+# on every single path: the image had been built with an empty basePath, so `/connexion`
+# did not exist, and a 404 is below 500. A probe that passes on "this page does not exist"
+# tells the orchestrator the opposite of the truth, and `up -d --wait` then reports a
+# successful deployment of a broken application.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "require('http').get('http://127.0.0.1:3001'+(process.env.NEXT_BASE_PATH||'')+'/connexion',r=>process.exit(r.statusCode<400?0:1)).on('error',()=>process.exit(1))"
+
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["node", "apps/admin/server.js"]

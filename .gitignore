@@ -44,3 +44,16 @@ playwright-report/
 # Les PNG du design sont des rendus des SVG versionnes a cote, produits par
 # 04-design/render-png.ts. Les versionner doublerait le poids pour zero information.
 04-design/png/
+
+# Les livrables et leurs sources vivent hors du depot : Google Docs pour les deux
+# dossiers, Figma pour les maquettes, Teams pour les rendus. Ce depot porte le
+# workflow (05) et le code du site (06), c'est-a-dire ce qui se deploie.
+# L'historique d'avant decembre 2026 les contient toujours.
+/00-sujet/
+/01-pilotage/
+/02-cahier-des-charges/
+/03-cahier-specifications-techniques/
+/04-design/
+/07-marketing/
+/08-rendus/
+/09-recherche/

@@ -1,0 +1,343 @@
+# Jenkins configuration as code.
+#
+# Read at startup through CASC_JENKINS_CONFIG. Everything Jenkins needs to come up ready is
+# here, in the repository, under review, and nothing is clicked into the UI.
+#
+# This is what makes the CI reproducible. A Jenkins configured by hand is a snowflake: it
+# cannot be rebuilt after a disk failure, its history is nobody's memory, and the one person
+# who set it up becomes the only one who can change it. That is dysfunction n° 1 of the état
+# des lieux, applied to the tool meant to fix it.
+#
+# ⚠️ No secret in this file. Values are read from the environment, which Docker injects
+# from the host. A credential committed here is a credential in every clone of the repo.
+
+jenkins:
+  systemMessage: |
+    Furious Ducks, intégration continue.
+    Configuration gérée par code : workflow/jenkins/casc/jenkins.yaml.
+    Toute modification passe par une merge request.
+
+  # Executors on the controller itself: zero. The controller holds the credentials and the
+  # Docker socket; running project code on it would mean any Jenkinsfile could read every
+  # secret. Builds go to agents.
+  numExecutors: 0
+  mode: EXCLUSIVE
+  labelString: controller
+
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+
+  # Matrix authorization rather than "logged-in users can do anything". Developers need to
+  # read builds and replay them; they do not need to reconfigure the server, which is
+  # precisely the separation requirement n° 5 asks for, the pipeline is theirs, the CI
+  # administration is not.
+  authorizationStrategy:
+    globalMatrix:
+      entries:
+        - user:
+            name: "${JENKINS_ADMIN_ID}"
+            permissions:
+              - "Overall/Administer"
+        - group:
+            name: "developers"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+              - "Job/Build"
+              - "Job/Cancel"
+              - "Job/Workspace"
+              - "View/Read"
+        - group:
+            name: "authenticated"
+            permissions:
+              - "Overall/Read"
+
+  remotingSecurity:
+    enabled: true
+
+  clouds:
+    - docker:
+        name: docker
+        dockerApi:
+          dockerHost:
+            uri: "unix:///var/run/docker.sock"
+        templates:
+          # One agent template, labelled `docker`, matching the `agent { label 'docker' }`
+          # in the three Jenkinsfiles. The per-stage `agent { docker { image … } }` blocks
+          # run their own containers from here.
+          - labelString: "docker"
+            dockerTemplateBase:
+              # Built locally, see docker/Dockerfile.jenkins-agent. The stock agent has no
+              # Docker CLI, and every quality gate runs inside `agent { docker { image … } }`,
+              # which makes the agent itself call `docker run`. Without the client the build
+              # fails with "docker: not found", and the trace blames the step, not the image.
+              image: "furious-ducks/jenkins-agent:1"
+              mounts:
+                - "type=bind,source=/var/run/docker.sock,destination=/var/run/docker.sock"
+                - "type=volume,source=nx-cache,destination=/cache"
+                - "type=volume,source=npm-cache,destination=/root/.npm"
+                # The deployment environment files. deploy.sh reads them from the host
+                # rather than from the checkout, so they are never in a workspace and
+                # never in the repository -- they hold the database password, the session
+                # secret and the till API keys. Read-only: a pipeline deploys, it does
+                # not rewrite the environment it deploys into.
+                - "type=bind,source=/etc/theetiptop/env,destination=/etc/theetiptop/env,readonly"
+              # NO `network:` here, and that is a decision rather than an omission.
+              #
+              # Attaching the agent to `furious-ducks-workflow_workflow` looks obviously
+              # right: it would let the agent resolve `gitea` and `registry` by service
+              # name, exactly as the controller does. It was tried, and it broke the
+              # client's pipeline within one build: that network is declared
+              # `internal: true`, deliberately, so a container on it has no route out.
+              # The agent could suddenly reach Gitea and no longer reach github.com,
+              # where the client project lives, and the build died on
+              # "Could not resolve host: github.com".
+              #
+              # The alternative was a second network with egress, which would hand every
+              # build agent a route out of an isolation boundary the architecture sets on
+              # purpose. Not worth it to save a hostname: the demonstration repositories
+              # are cloned through the public address instead, and the one line below is
+              # what makes that address reachable from here.
+              #
+              # `host-gateway` maps the single host's own name to the bridge gateway.
+              # Without it the agent resolves `srv1581779.hstgr.cloud` to the machine's
+              # PUBLIC address and fails to connect to it in two milliseconds: a container
+              # reaching its own host by its public address needs hairpin NAT, which this
+              # provider's network does not do. With it, the request goes straight to the
+              # port Traefik publishes on the host, Traefik routes on the Host header as
+              # usual, and the certificate still matches because the name is unchanged.
+              extraHosts:
+                - "${WORKFLOW_DOMAIN}:host-gateway"
+            remoteFs: "/home/jenkins/agent"
+            connector:
+              attach:
+                user: "root"
+            instanceCapStr: "4"
+            # Removed after each build. A reused agent carries the previous project's
+            # node_modules, its environment and occasionally its secrets, and a build that
+            # only passes on a dirty agent is the hardest kind of failure to reproduce.
+            removeVolumes: true
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # The registry the pipelines push to. Read from the environment, never written
+          # in this file: it is in the repository and in every clone of it.
+          - usernamePassword:
+              scope: GLOBAL
+              id: registry-credentials
+              username: "${REGISTRY_USER}"
+              password: "${REGISTRY_PASSWORD}"
+              description: "Registry d'images auto-hébergé"
+
+          # Gitea, for the two demonstration repositories, which are private.
+          #
+          # A dedicated service account carrying a READ-ONLY token, not the administrator.
+          # Jenkins clones; it has no reason to be able to push, to delete a branch or to
+          # create a repository. The day this controller is compromised, the blast radius
+          # is "someone can read two demonstration projects" rather than "someone owns the
+          # agency's source".
+          - usernamePassword:
+              scope: GLOBAL
+              id: gitea-credentials
+              username: "${GITEA_CI_USER}"
+              password: "${GITEA_CI_TOKEN}"
+              description: "Gitea, compte de service en lecture seule"
+
+security:
+  queueItemAuthenticator:
+    authenticators:
+      - global:
+          strategy: triggeringUsersAuthorizationStrategy
+
+unclassified:
+  location:
+    # NOT WRITTEN HERE. Handed in by whichever compose file is deploying the stack.
+    #
+    # This value must match, character for character, the address Jenkins is actually
+    # reached on. When it did not, it produced two symptoms that look unrelated: every
+    # notification link pointed at a dead page, and the Jenkins CLI refused its own
+    # requests with "Unexpected request origin (check your reverse proxy settings)",
+    # because the origin it derives from this value did not match the one it was reached
+    # on.
+    #
+    # The address depends on the arrangement, and the arrangement is decided by the
+    # compose file, not by this one:
+    #   compose.workflow.yml             https://jenkins.<domaine>/
+    #   compose.workflow-singlehost.yml  https://<hote-unique>/ci/
+    #
+    # Reading it from the environment is what stops this file from having to be edited in
+    # step with a routing change it cannot see. Note that Configuration as Code expands
+    # `${…}` itself, from the container's environment.
+    url: "${JENKINS_PUBLIC_URL}"
+    # Build notifications link back here. An absolute URL that is wrong sends everyone to a
+    # dead page from every failure email.
+    adminAddress: "ci@${WORKFLOW_DOMAIN}"
+
+  globalLibraries:
+    libraries: []
+
+  # Prometheus scrapes this. Queue length and executor saturation are what tell you a
+  # pipeline got slower because it is waiting, not because it got heavier.
+  prometheusConfiguration:
+    path: "prometheus"
+    defaultNamespace: "jenkins"
+    useAuthenticatedEndpoint: false
+
+tool:
+  git:
+    installations:
+      - name: Default
+        home: "git"
+
+jobs:
+  # Multibranch jobs, one per repository. Multibranch and not a fixed job per branch,
+  # because GitFlow creates and deletes branches constantly: feature/*, release/*, hotfix/*.
+  # A job list maintained by hand drifts within a sprint, and the branch that matters is
+  # always the one nobody added.
+  - script: >
+      multibranchPipelineJob('theetiptop-contest') {
+        branchSources {
+          branchSource {
+            source {
+              git {
+                id('theetiptop-contest')
+                // The public GitHub repository, which needs no credentials to clone.
+                // Gitea is deployed and waiting for the migration; pointing the job at an
+                // empty instance would give a pipeline with nothing to build.
+                remote('https://github.com/DaveGlad/estd-archi-o25a.git')
+
+                // Branches AND tags.
+                //
+                // The short `git { }` form used before carries the default trait set,
+                // which discovers branches only. Everything worked, because everything
+                // tested was a branch, right up until `v1.0.0` was pushed: the tag was
+                // never indexed, so the four stages gated on `buildingTag()`, including
+                // the production deployment, could not run at all. The pipeline had
+                // described a release path nothing could take.
+                //
+                // Spelling the traits out is what makes `gitTagDiscovery` available. It
+                // is also why the longer `branchSource { source { git { } } }` nesting is
+                // here: the shorthand does not accept a traits block.
+                traits {
+                  gitBranchDiscovery()
+                  gitTagDiscovery()
+                }
+              }
+            }
+            // Tags are discovered, NOT built on discovery.
+            //
+            // There is no build strategy below, deliberately. A tag that deploys to
+            // production the moment it reaches the remote means `git push --tags` from a
+            // laptop reaches customers, and the human approval two stages later is the
+            // only thing standing in the way. Releasing is a decision: someone opens the
+            // tag in Jenkins and starts it, then signs the approval. Two gestures for an
+            // action that cannot be undone, on a contest whose codes are already printed
+            // on receipts in customers' pockets.
+          }
+        }
+        factory {
+          workflowBranchProjectFactory {
+            scriptPath('app/theetiptop-contest/Jenkinsfile')
+          }
+        }
+        // Indexed on a timer, because nothing else tells this job a commit exists.
+        //
+        // The source is GitHub, and this Jenkins is not reachable from it: there is no
+        // inbound webhook, and publishing one would mean exposing the controller to the
+        // internet for the convenience of a few seconds' latency. Without a trigger the
+        // job only learns of a push when somebody opens it and clicks "Scan now", which is
+        // not continuous integration, whatever the dossier calls it. Every build in this
+        // project's history was started by hand.
+        //
+        // Five minutes is the compromise: fast enough that a push is picked up before the
+        // author has moved on, slow enough that the indexing itself costs nothing.
+        //
+        // IT DOES NOT WEAKEN THE RELEASE GATE. Indexing builds a branch that has moved; a
+        // newly discovered TAG is still not built, because there is no build strategy
+        // above, deliberately. Releasing stays two deliberate gestures: start the tag, then
+        // sign the approval.
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
+        }
+      }
+
+  # The two demonstration repositories, hosted on the agency's own Gitea.
+  #
+  # Reached at `https://<domaine>/git/...`, the public address, and not at `gitea:3000`.
+  # The internal name would be shorter and needs no certificate, and it is what this file
+  # asked for first; it cannot work, because the build agents are not on the workflow
+  # network, which is `internal: true` by design. See the cloud template above.
+  #
+  # Note the PATH. Gitea is served under `/git` on the single host, not on a `git.`
+  # subdomain. The original remote named a host that has never existed, and the two jobs
+  # then indexed zero branches without ever reporting an error, because a source that
+  # finds nothing looks exactly like a repository with no branches.
+  #
+  # And the substitution is written `${WORKFLOW_DOMAIN}`, never `${System.getenv(…)}`.
+  # Configuration as Code expands `${…}` BEFORE the Job DSL script is compiled, so it
+  # replaced the whole `System.getenv` call with an empty string and produced
+  # `https://git./furious-ducks/…`. The Groovy was not wrong; it was never executed.
+  - script: >
+      multibranchPipelineJob('demo-site-vitrine') {
+        description('Site vitrine HTML et CSS. Deuxieme des trois formes de projet, exigence 7.')
+        branchSources {
+          git {
+            id('demo-site-vitrine')
+            remote('${GITEA_PUBLIC_URL}/furious-ducks/demo-site-vitrine.git')
+            credentialsId('gitea-credentials')
+          }
+        }
+        factory {
+          workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        // Same timer, same reason as the contest job above, where it is explained at
+        // length. Gitea runs on this host and could push a webhook, which would be
+        // quicker; the timer is kept as well, because a webhook that silently stops
+        // firing looks exactly like a repository where nobody commits.
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
+        }
+      }
+
+  - script: >
+      multibranchPipelineJob('demo-app-mobile') {
+        description('Application mobile hybride. Troisieme des trois formes de projet, exigence 7.')
+        branchSources {
+          git {
+            id('demo-app-mobile')
+            remote('${GITEA_PUBLIC_URL}/furious-ducks/demo-app-mobile.git')
+            credentialsId('gitea-credentials')
+          }
+        }
+        factory {
+          workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        // Same timer, same reason as the contest job above, where it is explained at
+        // length. Gitea runs on this host and could push a webhook, which would be
+        // quicker; the timer is kept as well, because a webhook that silently stops
+        // firing looks exactly like a repository where nobody commits.
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
+        }
+      }
