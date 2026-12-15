@@ -121,7 +121,20 @@ pipeline {
     // was claimed in a file nobody re-read because the builds were green.
     //
     // The tag is set once, in Checkout, from what actually identifies the artefact.
-    NX_BASE           = 'origin/develop'
+    // NX_BASE n'existe plus, et son retrait EST le correctif.
+    //
+    // Il valait `origin/develop`, en dur, et les deux portes qualite l'utilisaient en
+    // `nx affected --base=$NX_BASE --head=HEAD`. Sur un build de la branche develop, cela
+    // compare develop a lui-meme : zero projet affecte, zero fichier analyse. Mesure sur
+    // le build #62 de develop, lint et typecheck rendent la main en 200 millisecondes
+    // chacun, l'un apres l'autre.
+    //
+    // Autrement dit la porte ne gardait rien exactement la ou chaque fusion arrive, et
+    // elle restait verte, ce qui est la seule facon pour un controle de disparaitre sans
+    // que personne le remarque. Meme famille que le TAG ci-dessus : une valeur qui a l'air
+    // juste, un build vert, et un fichier que personne ne relit.
+    //
+    // La regle est desormais dans l'etape Quality gates, et elle depend de la branche.
     // Self-hosted build cache on a persistent volume. No hosted cache service: that would
     // breach requirement n° 6 (open source only) and add an external dependency.
     NX_CACHE_DIRECTORY = '/cache/nx'
@@ -203,7 +216,25 @@ pipeline {
         }
           steps {
             dir('app/theetiptop-contest') {
-              sh 'npx nx affected -t lint --base=$NX_BASE --head=HEAD'
+              // Toute la base sur les branches d'integration, l'affecte ailleurs.
+              //
+              // `affected` a besoin d'une base qui soit VRAIMENT l'avant du changement.
+              // Sur develop, sur une release et sur un tag, cette base n'existe pas de
+              // facon fiable : develop compare a develop ne donne rien, et une release
+              // comparee a develop donne tout. Plutot que de deviner, ces branches
+              // analysent les six projets. Le cout est faible, le cache Nx est sur un
+              // volume persistant, et la garantie est absolue.
+              //
+              // Sur une branche de fonctionnalite, `affected` garde tout son sens : la
+              // base est le point de divergence d'avec develop, qui est reel, et le
+              // developpeur veut un retour en quelques secondes.
+              sh '''
+                if [ "$BRANCH_NAME" = "develop" ] || [ -n "$TAG_NAME" ] || echo "$BRANCH_NAME" | grep -q '^release/'; then
+                  npx nx run-many -t lint --all
+                else
+                  npx nx affected -t lint --base=origin/develop --head=HEAD
+                fi
+              '''
             }
           }
         }
@@ -220,7 +251,14 @@ pipeline {
         }
           steps {
             dir('app/theetiptop-contest') {
-              sh 'npx nx affected -t typecheck --base=$NX_BASE --head=HEAD'
+              // Meme regle que le lint juste au-dessus, et pour la meme raison.
+              sh '''
+                if [ "$BRANCH_NAME" = "develop" ] || [ -n "$TAG_NAME" ] || echo "$BRANCH_NAME" | grep -q '^release/'; then
+                  npx nx run-many -t typecheck --all
+                else
+                  npx nx affected -t typecheck --base=origin/develop --head=HEAD
+                fi
+              '''
             }
           }
         }
