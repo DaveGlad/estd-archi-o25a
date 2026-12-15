@@ -125,9 +125,14 @@ pipeline {
     //
     // Il valait `origin/develop`, en dur, et les deux portes qualite l'utilisaient en
     // `nx affected --base=$NX_BASE --head=HEAD`. Sur un build de la branche develop, cela
-    // compare develop a lui-meme : zero projet affecte, zero fichier analyse. Mesure sur
-    // le build #62 de develop, lint et typecheck rendent la main en 200 millisecondes
-    // chacun, l'un apres l'autre.
+    // compare develop a lui-meme : zero projet affecte, zero fichier analyse. La preuve
+    // est dans le journal du build #62 de develop, ou nx conclut deux fois, une par porte :
+    //
+    //     NX   No tasks were run
+    //
+    // Les deux etapes durent pourtant 50 et 40 secondes dans la vue par etapes, ce qui est
+    // le demarrage de l'agent et le calcul du graphe de projets, pas de l'analyse. C'est
+    // ce qui rend le defaut invisible : la porte a l'air de travailler.
     //
     // Autrement dit la porte ne gardait rien exactement la ou chaque fusion arrive, et
     // elle restait verte, ce qui est la seule facon pour un controle de disparaitre sans
