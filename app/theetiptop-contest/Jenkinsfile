@@ -64,6 +64,25 @@ pipeline {
     // only one of the two builds images for a routing that is not in place.
     PROD_SINGLE_HOST  = ''
 
+    // LES DEUX AUTRES ENVIRONNEMENTS, ET LE MEME PIEGE QUE CI-DESSUS.
+    //
+    // Non vide : l'environnement est publie sur ce nom, routage par prefixes de chemin,
+    // derriere le mot de passe du workflow. Vide : il tourne sans routage, joignable sur
+    // la boucle locale uniquement, ce qui etait l'etat avant le 15 decembre 2026.
+    //
+    // Ces valeurs sont inscrites DANS LE BUNDLE NAVIGATEUR au moment de la compilation.
+    // Les poser ici sans poser SINGLE_HOST dans /etc/theetiptop/env/.env.dev et .env.preprod
+    // sur la machine construit des images qui appellent un nom que Traefik ne sert pas :
+    // des pages qui s'affichent et dont chaque appel navigateur echoue, exactement le
+    // defaut decrit plus bas dans l'etape Configure. Les deux moities sont un seul
+    // changement.
+    //
+    // La suite fonctionnelle suit ces memes valeurs, voir l'etape Functional tests : elle
+    // doit piloter le navigateur sur l'origine que le bundle appelle, sinon la session ne
+    // voyage pas et chaque test connecte repart en 401.
+    DEV_HOST          = 'dev.dsp5-archi-o25a-15m-g3.fr'
+    PREPROD_HOST      = 'preprod.dsp5-archi-o25a-15m-g3.fr'
+
     // Identifiant de mesure Google Analytics 4, utilise uniquement par le build de
     // production. Ce n'est pas un secret : il voyage dans le bundle navigateur de toute
     // facon, et il est visible dans le code source de n'importe quelle page du site.
@@ -388,15 +407,28 @@ pipeline {
             // lib/analytics.ts ne charge aucun script et n'envoie rien.
             def mesureGa = envName == 'prod' ? (env.GA_MEASUREMENT_ID ?: '') : ''
 
+            // Dev et preproduction suivent exactement la meme regle que la production,
+            // avec leur propre interrupteur. Un nom defini veut dire "cet environnement
+            // est publie sur ce nom", et l'API y partage l'origine du site derriere des
+            // prefixes de chemin, comme compose.{dev,preprod}-routers.yml les declare.
+            //
+            // Vide, on retombe sur la boucle locale, qui etait l'etat anterieur et qui
+            // reste le bon comportement sur une machine sans DNS. La valeur de repli n'est
+            // pas morte : c'est elle qui tourne tant que l'enregistrement n'existe pas.
+            def envHost = [
+              dev: env.DEV_HOST?.trim(),
+              preprod: env.PREPROD_HOST?.trim(),
+            ][envName]
+
             def apiUrl = [
               prod: prodApi,
-              dev: 'http://127.0.0.1:3133',
-              preprod: 'http://127.0.0.1:3233',
+              dev: envHost ? "https://${envHost}" : 'http://127.0.0.1:3133',
+              preprod: envHost ? "https://${envHost}" : 'http://127.0.0.1:3233',
             ][envName]
             def siteUrl = [
               prod: prodSite,
-              dev: 'http://127.0.0.1:3100',
-              preprod: 'http://127.0.0.1:3200',
+              dev: envHost ? "https://${envHost}" : 'http://127.0.0.1:3100',
+              preprod: envHost ? "https://${envHost}" : 'http://127.0.0.1:3200',
             ][envName]
 
             // THE BACK OFFICE'S PREFIX IS A BUILD INPUT, NOT A PROXY SETTING.
@@ -419,7 +451,13 @@ pipeline {
             // subdomain the back office is served from the root, so a leftover
             // `/backoffice` prefix would reproduce the 404 it was added to fix, in the
             // opposite direction. Hence the same switch as the URLs above.
-            def adminBasePath = (envName == 'prod' && prodSingleHost) ? '/backoffice' : ''
+            // Le prefixe suit le partage d'origine, pas l'environnement. Partout ou les
+            // trois applications repondent sur un seul nom, le back-office est servi sous
+            // /backoffice et Next doit le savoir a la compilation. Dev et preproduction
+            // viennent de rejoindre ce cas : sans cette ligne, elles reproduiraient le
+            // 404 sur toutes les pages que la production a servi pendant quatre releases.
+            def surUnSeulHote = (envName == 'prod') ? prodSingleHost : envHost
+            def adminBasePath = surUnSeulHote ? '/backoffice' : ''
 
             // `--pull` and `--build-arg GIT_COMMIT` are the security gate, not hygiene.
             //
@@ -587,12 +625,20 @@ pipeline {
           // and for the trap: this has to run inside a container on the HOST network,
           // because the addresses are the host's loopback and a Jenkins agent is itself
           // a container with a loopback of its own.
-          sh '''
+          //
+          // Toujours sur la boucle locale, meme depuis que dev est publie. La chauffe
+          // demande a Next de compiler ses pages, ce qu'il fait cote serveur : elle n'a
+          // besoin ni du proxy, ni du certificat, ni du mot de passe, et passer par eux
+          // n'ajouterait que des facons d'echouer.
+          //
+          // Le back-office, lui, a bouge : son image porte desormais basePath=/backoffice,
+          // donc la racine du conteneur repond 404 et seule l'arborescence prefixee existe.
+          sh """
             docker run --rm --network host \
-              --volumes-from "$(hostname)" -w "$PWD" \
+              --volumes-from "\$(hostname)" -w "\$PWD" \
               furious-ducks/node-ci:1 \
-              node tools/warm-up.mjs http://127.0.0.1:3100 http://127.0.0.1:3101
-          '''
+              node tools/warm-up.mjs http://127.0.0.1:3100 http://127.0.0.1:3101${env.DEV_HOST?.trim() ? '/backoffice' : ''}
+          """
         }
       }
     }
@@ -631,18 +677,49 @@ pipeline {
           // its shared buffers in /dev/shm, which Docker sizes at 64 MB by default, and a
           // tab that outgrows it dies with a crash the test reports as a navigation
           // timeout -- intermittently, on whichever spec happens to be heaviest.
-          sh '''
-            docker run --rm --network host --ipc=host \
-              --volumes-from "$(hostname)" -w "$PWD" \
-              -v npm-cache:/root/.npm \
-              --env-file /etc/theetiptop/env/.env.dev-host \
-              -e CI=1 \
-              -e E2E_SITE_URL=http://127.0.0.1:3100 \
-              -e E2E_ADMIN_URL=http://127.0.0.1:3101 \
-              -e E2E_API_URL=http://127.0.0.1:3133 \
-              mcr.microsoft.com/playwright:v1.65.0-noble \
-              npx playwright test
-          '''
+          //
+          // LA SUITE PILOTE L'ORIGINE QUE LE BUNDLE APPELLE, PAS CELLE QUI EST PRATIQUE.
+          //
+          // Depuis que dev est publie, l'image du site porte `https://dev.<domaine>` dans
+          // son bundle. Lancer le navigateur sur 127.0.0.1 le ferait charger une page qui
+          // appelle aussitot un AUTRE domaine : la requete part bien, et le cookie de
+          // session revient pose sur dev.<domaine>, que 127.0.0.1 ne renverra jamais. Tous
+          // les tests connectes repartiraient en 401 apres une connexion repondue 200.
+          //
+          // Les trois adresses suivent donc l'interrupteur DEV_HOST. Non defini, on
+          // retombe sur la boucle locale et sur le comportement d'avant.
+          //
+          // Le back-office partage l'hote du site et vit sous /backoffice, exactement
+          // comme en production sur un hote unique.
+          //
+          // Le mot de passe vient d'un identifiant Jenkins et jamais de ce fichier, qui
+          // est dans un depot public. `withCredentials` le masque aussi dans le journal,
+          // que Jenkins ecrit avec `set -x`.
+          withCredentials([usernamePassword(credentialsId: 'workflow-basic-auth',
+                                            usernameVariable: 'E2E_HTTP_USER',
+                                            passwordVariable: 'E2E_HTTP_PASSWORD')]) {
+            script {
+              def h = env.DEV_HOST?.trim()
+              def site  = h ? "https://${h}" : 'http://127.0.0.1:3100'
+              def admin = h ? "https://${h}/backoffice" : 'http://127.0.0.1:3101'
+              def api   = h ? "https://${h}" : 'http://127.0.0.1:3133'
+
+              sh """
+                docker run --rm --network host --ipc=host \
+                  --volumes-from "\$(hostname)" -w "\$PWD" \
+                  -v npm-cache:/root/.npm \
+                  --env-file /etc/theetiptop/env/.env.dev-host \
+                  -e CI=1 \
+                  -e E2E_SITE_URL=${site} \
+                  -e E2E_ADMIN_URL=${admin} \
+                  -e E2E_API_URL=${api} \
+                  -e E2E_HTTP_USER="\$E2E_HTTP_USER" \
+                  -e E2E_HTTP_PASSWORD="\$E2E_HTTP_PASSWORD" \
+                  mcr.microsoft.com/playwright:v1.65.0-noble \
+                  npx playwright test
+              """
+            }
+          }
         }
       }
     }
@@ -694,12 +771,16 @@ pipeline {
               sh -c 'npm run db:seed && npm run codes:generate -- --if-empty'
           '''
 
-          sh '''
+          // Sur la boucle locale, comme pour dev, et pour la meme raison : la chauffe est
+          // un rendu cote serveur, elle n'a que faire du proxy et du mot de passe.
+          // Le back-office porte desormais basePath=/backoffice quand l'environnement est
+          // publie, donc la racine du conteneur repond 404.
+          sh """
             docker run --rm --network host \
-              --volumes-from "$(hostname)" -w "$PWD" \
+              --volumes-from "\$(hostname)" -w "\$PWD" \
               furious-ducks/node-ci:1 \
-              node tools/warm-up.mjs http://127.0.0.1:3200 http://127.0.0.1:3201
-          '''
+              node tools/warm-up.mjs http://127.0.0.1:3200 http://127.0.0.1:3201${env.PREPROD_HOST?.trim() ? '/backoffice' : ''}
+          """
         }
       }
     }

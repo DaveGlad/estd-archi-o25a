@@ -218,6 +218,10 @@ services:
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD}
       GITEA_CI_USER: ${GITEA_CI_USER}
       GITEA_CI_TOKEN: ${GITEA_CI_TOKEN}
+      # Lu par casc pour l'identifiant workflow-basic-auth, dont la suite
+      # fonctionnelle se sert contre dev et preproduction.
+      WORKFLOW_BASIC_AUTH_USER: ${WORKFLOW_BASIC_AUTH_USER}
+      WORKFLOW_BASIC_AUTH_PASSWORD: ${WORKFLOW_BASIC_AUTH_PASSWORD}
     volumes:
       - jenkins-home:/var/jenkins_home
       # Jenkins builds Docker images, so it needs the daemon. NOT read-only here, unlike
