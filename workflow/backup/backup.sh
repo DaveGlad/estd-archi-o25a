@@ -29,6 +29,22 @@ die() { log "FAILED: $*"; exit 1; }
 # in a slightly more modern costume.
 trap 'die "aborted at line $LINENO"' ERR
 
+# THE STAGING TREE NEVER OUTLIVES THE RUN, AND THAT IS BOTH A DISK RULE AND A SECURITY ONE.
+#
+# What is assembled in $STAGING is the PLAINTEXT of the archive that `age` then encrypts:
+# every database dump, Jenkins' home with its credentials, Gitea's repositories. Leaving it
+# on disk next to the encrypted file defeats the encryption entirely, since an attacker
+# reads the copy that has no lock on it.
+#
+# It also filled the disk. Retention below removed these trees only after two days, so five
+# days of history meant five uncompressed copies, 17.2 GB, beside the 18 GB of archives they
+# had already produced. The machine reached 100 %, Redis began refusing writes, and the
+# first visible symptom was a production site answering 404 -- twice, before this was found.
+#
+# On EXIT rather than at the end of the happy path: a run that aborts halfway is exactly the
+# run that leaves the biggest tree behind, and `set -e` would skip a cleanup written inline.
+trap 'rm -rf "$STAGING"' EXIT
+
 mkdir -p "$STAGING"
 log "starting ${KIND} backup into ${STAGING}"
 
@@ -183,8 +199,16 @@ rclone copy "${STAGING}.tar.gz.age" "${REMOTE}/${KIND}/" --s3-no-check-bucket
 # 30 days of dailies plus 12 monthlies, as written in CDC part F. The monthly set is what
 # covers slow corruption: a defect noticed in March may have started in January, and 30
 # days of history would only hold copies of the damage.
-find "/var/backups/theetiptop/${KIND}" -maxdepth 1 -type d -mtime +2 -exec rm -rf {} + 2>/dev/null || true
-find "/var/backups/theetiptop/${KIND}" -maxdepth 1 -name '*.age' -mtime +2 -delete 2>/dev/null || true
+# Local keeps two days, offsite keeps the thirty. The copy on this machine is a cache for
+# a fast restore, not the retention itself: a disk that dies takes every day of it at once.
+#
+# `-mindepth 1` matters more than it looks. Without it `-maxdepth 1 -type d` also matches
+# the directory being searched, whose own mtime stops changing as soon as a day passes with
+# no new backup -- and the command then deletes the entire backup set, including today's.
+# The staging trees it was written for are now removed by the EXIT trap above; this line
+# stays as the sweeper for anything an older version of the script left behind.
+find "/var/backups/theetiptop/${KIND}" -mindepth 1 -maxdepth 1 -type d -mtime +2 -exec rm -rf {} + 2>/dev/null || true
+find "/var/backups/theetiptop/${KIND}" -mindepth 1 -maxdepth 1 -name '*.age' -mtime +2 -delete 2>/dev/null || true
 
 case "$KIND" in
   daily)   rclone delete "${REMOTE}/daily/"   --min-age 30d ;;
