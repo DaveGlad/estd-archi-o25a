@@ -80,7 +80,17 @@ pipeline {
     // La suite fonctionnelle suit ces memes valeurs, voir l'etape Functional tests : elle
     // doit piloter le navigateur sur l'origine que le bundle appelle, sinon la session ne
     // voyage pas et chaque test connecte repart en 401.
-    DEV_HOST          = 'dev.dsp5-archi-o25a-15m-g3.fr'
+    // VIDE TANT QUE L'IDENTIFIANT workflow-basic-auth N'EXISTE PAS DANS JENKINS.
+    //
+    // Publier dev veut dire le mettre derriere le mot de passe partage du workflow, et la
+    // suite fonctionnelle doit alors le presenter. Sans l'identifiant, elle recoit 401 des
+    // la premiere navigation et chaque test echoue sur un element introuvable plutot que
+    // sur une requete refusee, ce qui est la pire facon de le decouvrir.
+    //
+    // Pour publier dev : creer l'identifiant, remettre le nom ci-dessous, et poser
+    // SINGLE_HOST dans /etc/theetiptop/env/.env.dev. Les deux moities sont un seul
+    // changement, voir le commentaire de PROD_SINGLE_HOST plus haut.
+    DEV_HOST          = ''
     PREPROD_HOST      = 'preprod.dsp5-archi-o25a-15m-g3.fr'
 
     // Identifiant de mesure Google Analytics 4, utilise uniquement par le build de
