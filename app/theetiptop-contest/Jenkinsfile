@@ -748,15 +748,29 @@ pipeline {
           // Le mot de passe vient d'un identifiant Jenkins et jamais de ce fichier, qui
           // est dans un depot public. `withCredentials` le masque aussi dans le journal,
           // que Jenkins ecrit avec `set -x`.
-          withCredentials([usernamePassword(credentialsId: 'workflow-basic-auth',
-                                            usernameVariable: 'E2E_HTTP_USER',
-                                            passwordVariable: 'E2E_HTTP_PASSWORD')]) {
-            script {
-              def h = env.DEV_HOST?.trim()
-              def site  = h ? "https://${h}" : 'http://127.0.0.1:3100'
-              def admin = h ? "https://${h}/backoffice" : 'http://127.0.0.1:3101'
-              def api   = h ? "https://${h}" : 'http://127.0.0.1:3133'
+          //
+          // LA LIAISON EST CONDITIONNELLE, ET C'EST LE SUJET DE CE BLOC.
+          //
+          // `withCredentials` resout l'identifiant a l'ENTREE du bloc, avant d'executer
+          // quoi que ce soit. Envelopper l'etape sans condition fait donc echouer le build
+          // sur `Could not find credentials entry with ID 'workflow-basic-auth'` meme quand
+          // DEV_HOST est vide et que la suite vise la boucle locale, ou personne ne demande
+          // de mot de passe. C'est ce qui a casse le build 63 de develop.
+          //
+          // L'identifiant n'est reclame que lorsqu'il sert reellement, c'est-a-dire quand
+          // dev est publie derriere l'authentification du proxy. Un environnement non
+          // publie n'a aucune raison d'exiger un secret pour etre teste.
+          script {
+            def h = env.DEV_HOST?.trim()
+            def site  = h ? "https://${h}" : 'http://127.0.0.1:3100'
+            def admin = h ? "https://${h}/backoffice" : 'http://127.0.0.1:3101'
+            def api   = h ? "https://${h}" : 'http://127.0.0.1:3133'
 
+            // Les deux `-e` sont passes en argument plutot qu'ecrits en dur : absents, la
+            // config Playwright laisse `httpCredentials` a undefined et n'envoie aucun
+            // en-tete. Une chaine vide ferait la meme chose -- `'' && x` est faux -- mais
+            // ne rien passer du tout se lit mieux dans le journal du build.
+            def jouerLaSuite = { identifiants ->
               sh """
                 docker run --rm --network host --ipc=host \
                   --volumes-from "\$(hostname)" -w "\$PWD" \
@@ -766,11 +780,22 @@ pipeline {
                   -e E2E_SITE_URL=${site} \
                   -e E2E_ADMIN_URL=${admin} \
                   -e E2E_API_URL=${api} \
-                  -e E2E_HTTP_USER="\$E2E_HTTP_USER" \
-                  -e E2E_HTTP_PASSWORD="\$E2E_HTTP_PASSWORD" \
+                  ${identifiants} \
                   mcr.microsoft.com/playwright:v1.65.0-noble \
                   npx playwright test
               """
+            }
+
+            if (h) {
+              withCredentials([usernamePassword(credentialsId: 'workflow-basic-auth',
+                                                usernameVariable: 'E2E_HTTP_USER',
+                                                passwordVariable: 'E2E_HTTP_PASSWORD')]) {
+                // En guillemets simples cote Groovy : les deux `$` doivent arriver intacts
+                // dans le script shell, ou `withCredentials` les remplace et les masque.
+                jouerLaSuite('-e E2E_HTTP_USER="$E2E_HTTP_USER" -e E2E_HTTP_PASSWORD="$E2E_HTTP_PASSWORD"')
+              }
+            } else {
+              jouerLaSuite('')
             }
           }
         }
