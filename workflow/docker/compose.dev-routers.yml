@@ -1,0 +1,79 @@
+# Publishing the DEV environment on one hostname, behind a password.
+#
+#   docker compose -f compose.prod.yml -f compose.norouting.yml -f compose.dev-routers.yml \
+#     --env-file .env.dev -p theetiptop-dev up -d
+#
+# Loaded AFTER compose.norouting.yml, and that order is the whole design. norouting keeps
+# the five loopback ports the functional fixtures need, and turns Traefik off; this file
+# turns it back on. Both use `!override`, so the last one wins on the label map while the
+# `ports` and the non-internal `backend` network survive untouched.
+#
+# WHY ONE HOSTNAME AND NOT THREE.
+#
+# CST E.3 names a single host per environment, `dev.<domaine>`. Routing the three
+# applications by path under it costs one DNS record and one certificate instead of three,
+# and it puts the site and the API on the SAME ORIGIN, which is what makes the session work
+# with no cookie-domain juggling at all. Same reasoning as compose.singlehost.yml, which
+# this file mirrors; the router names differ because Compose interpolates label VALUES and
+# never label KEYS, so two environments sharing one Traefik must spell their routers out.
+#
+# Two routers with the same name are not an error. Traefik keeps one, and which one depends
+# on container start order: the symptom is dev answering on production's hostname after an
+# unrelated restart, intermittent and absent from every log.
+#
+# WHY A PASSWORD AND NOT AN IP ALLOWLIST.
+#
+# E.3 marks dev "Restreint a l'equipe". An address allowlist would also block the Jenkins
+# agent, which drives the functional suite against this environment from a container whose
+# address is not the team's. Basic authentication restricts the same way and travels: the
+# suite passes `httpCredentials`, a person types the password once.
+#
+# `supervision-auth@docker` is the middleware already declared on the edge proxy for Jenkins,
+# Grafana and Prometheus. Reusing it is deliberate: one credential for the whole workflow is
+# one line in the jury's access document instead of three, and it cannot drift out of sync
+# with a copy.
+
+services:
+  api:
+    labels: !override
+      traefik.enable: 'true'
+      traefik.docker.network: ${EDGE_NETWORK:-edge}
+      # One line, no folded scalar. YAML's `>-` keeps the newlines inside the value and
+      # Traefik's parser rejects them with "expected ')', found newline": the router never
+      # loads, and the only visible symptom is a default self-signed certificate.
+      traefik.http.routers.ttt-dev-api.rule: Host(`${SINGLE_HOST}`) && (PathPrefix(`/v1`) || PathPrefix(`/api/auth`) || PathPrefix(`/docs`) || Path(`/health`))
+      traefik.http.routers.ttt-dev-api.priority: '100'
+      traefik.http.routers.ttt-dev-api.entrypoints: websecure
+      traefik.http.routers.ttt-dev-api.tls.certresolver: letsencrypt
+      traefik.http.routers.ttt-dev-api.middlewares: supervision-auth@docker
+      traefik.http.services.ttt-dev-api.loadbalancer.server.port: '3333'
+
+  admin:
+    labels: !override
+      traefik.enable: 'true'
+      traefik.docker.network: ${EDGE_NETWORK:-edge}
+      traefik.http.routers.ttt-dev-admin.rule: Host(`${SINGLE_HOST}`) && PathPrefix(`/backoffice`)
+      traefik.http.routers.ttt-dev-admin.priority: '90'
+      traefik.http.routers.ttt-dev-admin.entrypoints: websecure
+      traefik.http.routers.ttt-dev-admin.tls.certresolver: letsencrypt
+      traefik.http.routers.ttt-dev-admin.middlewares: supervision-auth@docker
+      traefik.http.services.ttt-dev-admin.loadbalancer.server.port: '3001'
+
+  web:
+    labels: !override
+      traefik.enable: 'true'
+      traefik.docker.network: ${EDGE_NETWORK:-edge}
+      # The catch-all, deliberately last. Priority 1 so that adding a route above it later
+      # cannot be shadowed by accident.
+      traefik.http.routers.ttt-dev-web.rule: Host(`${SINGLE_HOST}`)
+      traefik.http.routers.ttt-dev-web.priority: '1'
+      traefik.http.routers.ttt-dev-web.entrypoints: websecure
+      traefik.http.routers.ttt-dev-web.tls.certresolver: letsencrypt
+      # The password first, then the header. Order in this list is the order of execution.
+      traefik.http.routers.ttt-dev-web.middlewares: supervision-auth@docker,dev-noindex@docker
+      traefik.http.services.ttt-dev-web.loadbalancer.server.port: '3000'
+      # A development copy of the site indexed by a search engine competes with production
+      # for its own keywords and shows a half-finished page under a real domain. Set at the
+      # proxy, so no application change can forget it. The password already keeps crawlers
+      # out; this is the second lock, for the day the password is lifted for a demonstration.
+      traefik.http.middlewares.dev-noindex.headers.customresponseheaders.X-Robots-Tag: 'noindex, nofollow'

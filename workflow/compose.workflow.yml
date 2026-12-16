@@ -218,6 +218,10 @@ services:
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD}
       GITEA_CI_USER: ${GITEA_CI_USER}
       GITEA_CI_TOKEN: ${GITEA_CI_TOKEN}
+      # Lu par casc pour l'identifiant workflow-basic-auth, dont la suite
+      # fonctionnelle se sert contre dev et preproduction.
+      WORKFLOW_BASIC_AUTH_USER: ${WORKFLOW_BASIC_AUTH_USER}
+      WORKFLOW_BASIC_AUTH_PASSWORD: ${WORKFLOW_BASIC_AUTH_PASSWORD}
     volumes:
       - jenkins-home:/var/jenkins_home
       # Jenkins builds Docker images, so it needs the daemon. NOT read-only here, unlike
@@ -267,6 +271,24 @@ services:
       traefik.http.routers.registry.rule: Host(`registry.${WORKFLOW_DOMAIN}`)
       traefik.http.routers.registry.tls.certresolver: letsencrypt
       traefik.http.services.registry.loadbalancer.server.port: '5000'
+      # LA RACINE REDIRIGE VERS LE CATALOGUE.
+      #
+      # Un registre Docker n'a pas d'interface web : il ne sert que l'API /v2, destinee a
+      # `docker push` et `docker pull`. Ouvrir https://registry.<domaine>/ dans un
+      # navigateur renvoie donc un 200 au corps vide, c'est-a-dire une page blanche, et
+      # cela ressemble a une panne alors que tout fonctionne. Un evaluateur qui essaie
+      # l'adresse du document d'acces tombe exactement la-dessus.
+      #
+      # Ce routeur ne capture QUE le chemin `/`, avec une priorite superieure au routeur
+      # principal, et renvoie vers le catalogue. Le client Docker n'appelle jamais la
+      # racine, il attaque directement /v2 : la chaine de publication n'est pas touchee.
+      traefik.http.routers.registry-racine.rule: Host(`registry.${WORKFLOW_DOMAIN}`) && Path(`/`)
+      traefik.http.routers.registry-racine.priority: '100'
+      traefik.http.routers.registry-racine.tls.certresolver: letsencrypt
+      traefik.http.routers.registry-racine.service: registry
+      traefik.http.routers.registry-racine.middlewares: vers-catalogue@docker
+      traefik.http.middlewares.vers-catalogue.redirectregex.regex: ^https?://([^/]+)/?$
+      traefik.http.middlewares.vers-catalogue.redirectregex.replacement: https://${1}/v2/_catalog
     logging: *default-logging
 
   # -------------------------------------------------------------- metrics

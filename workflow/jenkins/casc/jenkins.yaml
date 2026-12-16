@@ -149,6 +149,25 @@ credentials:
               password: "${GITEA_CI_TOKEN}"
               description: "Gitea, compte de service en lecture seule"
 
+          # L'authentification partagee du workflow, celle qui protege Prometheus, le
+          # tableau Traefik et, depuis le 15 decembre 2026, les environnements dev et
+          # preproduction publies sur leurs sous-domaines.
+          #
+          # La suite fonctionnelle en a besoin : elle pilote un vrai navigateur contre
+          # l'environnement qui vient d'etre deploye, et sans l'en-tete elle recoit 401 des
+          # la premiere navigation. Chaque test echouerait alors sur un element introuvable
+          # plutot que sur une requete refusee, ce qui est la pire facon de le decouvrir.
+          #
+          # Le meme couple que le middleware `supervision-auth` de compose.edge.yml. Un
+          # second identifiant pour la meme porte finirait par diverger du premier, et la
+          # panne ne se verrait qu'au prochain build.
+          - usernamePassword:
+              scope: GLOBAL
+              id: workflow-basic-auth
+              username: "${WORKFLOW_BASIC_AUTH_USER}"
+              password: "${WORKFLOW_BASIC_AUTH_PASSWORD}"
+              description: "Authentification partagee du workflow, pour la suite fonctionnelle"
+
 security:
   queueItemAuthenticator:
     authenticators:

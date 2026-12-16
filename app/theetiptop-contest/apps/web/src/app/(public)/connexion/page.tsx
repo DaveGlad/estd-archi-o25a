@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Gift, Lock, ShieldCheck } from 'lucide-react';
 import { getCurrentUser } from '@theetiptop-contest/api-client/server';
+import { Alert } from '@theetiptop-contest/ui/alert';
 
 import { AuthShell, LegalNote } from '../../../components/auth/auth-shell';
 import { LoginForm } from '../../../components/auth/login-form';
@@ -36,13 +37,27 @@ function safeNext(raw: string | undefined): string {
   return /^\/(?!\/)/.test(raw) ? raw : '/mon-compte';
 }
 
+/** Noms affichables des deux fournisseurs, pour ne pas montrer un identifiant technique. */
+const FOURNISSEURS: Record<string, string> = {
+  google: 'Google',
+  facebook: 'Facebook',
+};
+
 export default async function ConnexionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; erreur?: string; fournisseur?: string }>;
 }) {
-  const [{ next }, user] = await Promise.all([searchParams, getCurrentUser()]);
+  const [{ next, erreur, fournisseur }, user] = await Promise.all([
+    searchParams,
+    getCurrentUser(),
+  ]);
   const destination = safeNext(next);
+
+  // Un échec OAuth revient ici plutôt que sur une page d'erreur de l'API, voir
+  // `signInWithProvider`. Le fournisseur est lu dans une table : afficher la valeur brute
+  // du paramètre reviendrait à laisser un visiteur écrire dans la page.
+  const echecOAuth = erreur === 'oauth' ? FOURNISSEURS[fournisseur ?? ''] : undefined;
 
   // Already signed in: send them where they were going instead of showing a login form
   // they do not need.
@@ -81,6 +96,16 @@ export default async function ConnexionPage({
       }
     >
       <div className="space-y-7">
+        {echecOAuth ? (
+          <Alert tone="warning">
+            <p>
+              La connexion avec {echecOAuth} n’a pas abouti. Vous pouvez
+              réessayer, ou utiliser votre adresse électronique et votre mot de
+              passe ci-dessous.
+            </p>
+          </Alert>
+        ) : null}
+
         <LoginForm next={destination} />
         <OAuthButtons callbackURL={destination} />
         <LegalNote />

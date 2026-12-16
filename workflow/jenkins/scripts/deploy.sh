@@ -87,7 +87,30 @@ if [[ "$ENVIRONMENT" == "prod" ]]; then
     done
   fi
 else
+  # Dev and preprod: ALWAYS norouting first, for the five loopback ports the functional
+  # fixtures need, then the environment's routers on top if it has a name to answer on.
+  #
+  # The signal is the same SINGLE_HOST as production, read from the same file, and that
+  # symmetry is the point: one variable decides whether an environment is published, and
+  # an operator who has not finished the DNS simply has not written it yet. No flag to
+  # remember, no second place to look.
+  #
+  # The two overrides are not interchangeable in order. norouting turns Traefik off with
+  # `!override` and publishes the ports; the routers file turns Traefik back on, also with
+  # `!override`. Last one wins on the label map, and the ports survive because they are a
+  # different key. Swap them and the environment is unreachable from both sides.
   COMPOSE_FILES+=(-f "${COMPOSE_DIR}/compose.norouting.yml")
+
+  ROUTERS="${COMPOSE_DIR}/compose.${ENVIRONMENT}-routers.yml"
+  if grep -qE '^[[:space:]]*SINGLE_HOST[[:space:]]*=[[:space:]]*[^[:space:]]' "$ENV_FILE"; then
+    # A missing file here is a deployment that would silently go unpublished, which is the
+    # failure this whole block exists to prevent. Say so and stop.
+    [[ -f "$ROUTERS" ]] || die "SINGLE_HOST est defini dans ${ENV_FILE} mais ${ROUTERS} n'existe pas : refus de deployer un environnement qui se croit publie"
+    echo "    routage : hote unique (SINGLE_HOST), prefixes de chemin, acces protege"
+    COMPOSE_FILES+=(-f "$ROUTERS")
+  else
+    echo "    routage : aucun, joignable sur la boucle locale uniquement"
+  fi
 fi
 
 echo "==> ${ENVIRONMENT}: deploying ${TAG}"

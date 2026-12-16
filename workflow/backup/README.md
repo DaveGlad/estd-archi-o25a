@@ -21,6 +21,8 @@ les bases lui laisserait un pipeline et rien à livrer.
 | Élément | Format | Pourquoi |
 |---|---|---|
 | PostgreSQL des 3 environnements | `pg_dump -Fc` | Format custom, compressé, **restaurable table par table**, ce qu'on veut réellement à 3 h du matin quand une seule table a été vidée |
+| PostgreSQL de production, en plus | `pg_basebackup` | Sauvegarde **physique**. C'est elle, et pas le dump, qui sert de point de départ à une restauration à un instant précis |
+| Journal de transactions de production | Segments archivés | Archivés **toutes les 15 minutes** par `archive_timeout=900`. C'est la ligne qui tient le RPO de 15 minutes annoncé en CST D.3 |
 | Gitea | `gitea dump` | Le code source de tous les projets. La seule perte à laquelle l'agence ne pourrait pas remédier |
 | Jenkins | `tar` de `JENKINS_HOME` | Jobs, identifiants, plugins. **Sans l'historique des builds** : des dizaines de Go de journaux pour des artefacts déjà au registry |
 | Registry | `tar` du stockage | Redondant en théorie, mais seulement si Gitea et Jenkins sont revenus d'abord. Raccourcit une panne de plusieurs heures à quelques minutes |
@@ -45,6 +47,22 @@ restauration qu'une personne fatiguée peut suivre correctement.
 |---|---|---|
 | Quotidien | 30 jours | L'erreur humaine, la migration ratée, la table vidée |
 | Mensuel | 12 mois | La **corruption lente**. Un défaut constaté en mars a pu commencer en janvier, et 30 jours d'historique ne contiendraient que des copies du dégât |
+| Journaux, sur la machine | 3 jours | Un de plus que les bases physiques conservées localement. Purger à deux jours couperait la chaîne de rejeu au moment précis où elle servirait |
+
+### Pourquoi un dump **et** une base physique
+
+Les deux ne réparent pas le même incident, et l'un ne remplace pas l'autre.
+
+Le dump logique répare **une** table vidée par une mauvaise migration sans toucher au reste,
+et se restaure sur n'importe quelle version mineure de PostgreSQL.
+
+La base physique plus les journaux ramènent la base **entière** à quinze minutes avant
+l'incident. Aucun dump quotidien ne sait faire ça : un dump est une suite d'`INSERT`
+reconstruite à un instant donné, sans lien avec les positions du journal, donc on ne rejoue
+rien par-dessus.
+
+Production uniquement. Dev et préproduction annoncent un RPO de 24 heures, que le dump
+quotidien tient déjà.
 
 ## Le test de restauration
 
@@ -118,3 +136,54 @@ cd app/theetiptop-contest && npm run codes:verify
 
 L'étape 5 n'est pas optionnelle. Rouvrir le jeu sur une base dont la répartition a dérivé
 reviendrait à distribuer des lots qui ne correspondent plus au règlement déposé.
+
+
+## Restaurer la production à un instant précis
+
+C'est la procédure qui tient le RPO de quinze minutes. Elle ne part **pas** du dump, mais
+de la base physique, et rejoue les journaux par-dessus jusqu'à l'instant voulu.
+
+```bash
+# 1. Récupérer et déchiffrer l'archive du jour, puis arrêter la base
+age -d -i /etc/theetiptop/backup-key.txt <stamp>.tar.gz.age | tar xzf -
+docker compose -f compose.prod.yml -p theetiptop-prod stop postgres
+
+# 2. Repartir d'un répertoire de données VIDE. Restaurer par-dessus l'existant
+#    mélangerait deux états et la base refuserait de démarrer, ou pire, démarrerait.
+docker run --rm -v theetiptop-prod_postgres-data:/d alpine:3 sh -c 'rm -rf /d/*'
+docker run --rm -v theetiptop-prod_postgres-data:/d -v "$PWD:/src" alpine:3 \
+  tar xzf /src/postgres-prod-base.tar.gz -C /d
+
+# 3. Remettre les segments archivés à portée de la base
+cp -a wal/. /opt/theetiptop/wal-archive/
+
+# 4. Dire à PostgreSQL où s'arrêter. Sans `recovery_target_time`, il rejoue TOUT,
+#    y compris la transaction qu'on cherche précisément à annuler.
+docker run --rm -v theetiptop-prod_postgres-data:/d alpine:3 sh -c '
+  cat >> /d/postgresql.auto.conf <<EOF
+restore_command = '\''cp /wal-archive/%f %p'\''
+recovery_target_time = '\''2026-12-16 10:45:00+00'\''
+recovery_target_action = '\''promote'\''
+EOF
+  touch /d/recovery.signal'
+
+# 5. Démarrer et suivre le rejeu
+docker compose -f compose.prod.yml -p theetiptop-prod up -d postgres
+docker logs -f theetiptop-prod-postgres-1   # attendre "database system is ready"
+
+# 6. Contrôler AVANT de rouvrir au public
+cd app/theetiptop-contest && npm run codes:verify
+```
+
+L'étape 4 est celle qu'on rate sous pression. Un rejeu sans borne ramène exactement l'état
+qu'on voulait fuir, et il faut alors tout recommencer depuis l'étape 2.
+
+> **Vérifiez la chaîne avant d'en avoir besoin.** `pg_stat_archiver` doit montrer
+> `failed_count` à zéro. Un archivage en échec ne se voit nulle part ailleurs : la base
+> continue de servir normalement et accumule des journaux qui ne partent pas, jusqu'au jour
+> où la restauration découvre un trou.
+>
+> ```bash
+> docker exec theetiptop-prod-postgres-1 psql -U theetiptop -d theetiptop \
+>   -c 'select archived_count, failed_count, last_archived_time from pg_stat_archiver'
+> ```

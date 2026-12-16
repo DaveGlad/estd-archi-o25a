@@ -254,8 +254,38 @@ services:
       # faster bulk insert of the 500,000 codes; production does not get to make that trade.
       - -c
       - synchronous_commit=on
+      # ARCHIVAGE CONTINU DU JOURNAL DE TRANSACTIONS.
+      #
+      # Le CST annonce un RPO de 15 minutes en production, et dit comment il est tenu :
+      # "le journal de transactions de la base de production est archive toutes les quinze
+      # minutes, la ou le dump quotidien seul limiterait la perte maximale a vingt-quatre
+      # heures". Ces trois lignes sont cette phrase.
+      #
+      # `archive_timeout=900`, soit 900 secondes, est le chiffre qui porte l'engagement :
+      # PostgreSQL ferme et archive le segment courant au bout de ce delai meme s'il n'est
+      # pas plein. Sans lui, un segment ne part qu'une fois rempli, donc une base peu
+      # sollicitee pourrait garder des heures d'ecritures non archivees et le RPO ne
+      # vaudrait rien.
+      #
+      # `test ! -f` avant la copie : archiver par-dessus un segment deja present corromprait
+      # silencieusement la chaine de rejeu. PostgreSQL considere un archive_command en echec
+      # comme une raison de REESSAYER, pas d'ecraser, et c'est exactement ce qu'on veut.
+      #
+      # Le dump logique quotidien ne suffit pas a rejouer ces journaux : une restauration a
+      # un instant precis a besoin d'une sauvegarde PHYSIQUE comme base de depart. C'est
+      # pourquoi backup.sh produit aussi un pg_basebackup en production.
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f
+      - -c
+      - archive_timeout=900
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      # Les segments archives. Monte depuis l'hote, et non dans un volume anonyme : ils
+      # doivent survivre au remplacement du conteneur, et la sauvegarde doit pouvoir les
+      # lire sans entrer dans PostgreSQL.
+      - ${WAL_ARCHIVE_DIR:-./wal-archive}:/wal-archive
       # Where the backup job writes. Mounted rather than written inside the container, so a
       # dump survives the container being replaced.
       - ${BACKUP_DIR:-./backups}:/backups

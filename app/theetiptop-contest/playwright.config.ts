@@ -22,6 +22,26 @@ const ADMIN_URL = process.env['E2E_ADMIN_URL'] ?? 'http://localhost:3001';
 const API_URL = process.env['E2E_API_URL'] ?? 'http://localhost:3333';
 
 /**
+ * Identifiants d'accès HTTP, pour les environnements publiés derrière un mot de passe.
+ *
+ * Dev and preprod are reachable on their own hostnames and sit behind the workflow's shared
+ * basic authentication, because CST E.3 marks them restricted. A browser that does not send
+ * the header gets 401 on the very first navigation, and every spec fails with a message
+ * about a missing element rather than about an unauthorised request.
+ *
+ * Undefined when the variables are absent, which is the normal case locally and against an
+ * unrouted environment. Playwright treats an undefined `httpCredentials` as "no credentials"
+ * rather than as empty ones, so nothing is sent where nothing is asked for.
+ */
+const IDENTIFIANTS_HTTP =
+  process.env['E2E_HTTP_USER'] && process.env['E2E_HTTP_PASSWORD']
+    ? {
+        username: process.env['E2E_HTTP_USER'],
+        password: process.env['E2E_HTTP_PASSWORD'],
+      }
+    : undefined;
+
+/**
  * The consent question, answered before the suite starts.
  *
  * The notice is a fixed element over the page, so until it is answered it intercepts the
@@ -85,6 +105,7 @@ export default defineConfig({
 
   use: {
     baseURL: SITE_URL,
+    httpCredentials: IDENTIFIANTS_HTTP,
     locale: 'fr-FR',
     timezoneId: 'Europe/Paris',
     storageState: CONSENTEMENT_REFUSE,
