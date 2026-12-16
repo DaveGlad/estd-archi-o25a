@@ -112,7 +112,53 @@ for environment in prod preprod dev; do
 
   log "${environment}: $(wc -c < "${STAGING}/postgres-${environment}.dump") bytes, \
 $(cat "${STAGING}/postgres-${environment}.codecount") codes"
+
+  # ----------------------------------------------- sauvegarde PHYSIQUE, production seule
+  #
+  # POURQUOI LE DUMP LOGIQUE CI-DESSUS NE SUFFIT PAS AU RPO DE 15 MINUTES.
+  #
+  # Le CST annonce 15 minutes de perte maximale en production, tenues par l'archivage du
+  # journal de transactions toutes les 15 minutes. Or on ne rejoue PAS un journal par-dessus
+  # un `pg_dump` : un dump logique est une suite d'INSERT reconstruite a un instant donne,
+  # sans lien avec les positions du journal. Une restauration a un instant precis part
+  # obligatoirement d'une sauvegarde physique, qui elle porte le point de depart du rejeu.
+  #
+  # Les deux coexistent donc, et ne servent pas au meme incident :
+  #
+  #   - le dump logique repare UNE table videe par une mauvaise migration, sans toucher au
+  #     reste, et se restaure sur n'importe quelle version mineure ;
+  #   - la base physique plus les journaux ramenent la base entiere a 15 minutes avant
+  #     l'incident, ce qu'aucun dump quotidien ne sait faire.
+  #
+  # Production uniquement : dev et preproduction annoncent un RPO de 24 heures, que le dump
+  # quotidien tient deja, et leur donner une base physique doublerait l'espace occupe sur un
+  # disque qui a deja sature deux fois.
+  if [[ "$environment" == "prod" ]]; then
+    # `--wal-method=none` : les segments necessaires viennent de l'archive, pas de la copie.
+    # Les inclure ici les dupliquerait, et c'est l'archive qui fait foi pour le rejeu.
+    docker exec "$container" pg_basebackup \
+      -U "$user" -D - --format=tar --gzip --wal-method=none --checkpoint=fast \
+      > "${STAGING}/postgres-prod-base.tar.gz"
+    log "prod: base physique $(wc -c < "${STAGING}/postgres-prod-base.tar.gz") bytes"
+  fi
 done
+
+# ------------------------------------------- 1b. le journal de transactions de production
+#
+# Les segments archives par `archive_command`, declaree dans compose.prod.yml. C'est eux qui
+# transforment la base physique ci-dessus en restauration a un instant precis.
+#
+# `archive_timeout=900` garantit qu'un segment part au moins toutes les 15 minutes meme si
+# la base est peu sollicitee. C'est la ligne qui porte le RPO annonce.
+#
+# Copies plutot que deplaces : PostgreSQL ne doit jamais trouver un segment manquant, et
+# c'est la purge plus bas qui decide quand un segment ne sert plus.
+WAL_ARCHIVE="${WAL_ARCHIVE_DIR:-/opt/theetiptop/wal-archive}"
+if [[ "$KIND" == "daily" && -d "$WAL_ARCHIVE" ]]; then
+  mkdir -p "${STAGING}/wal"
+  cp -a "$WAL_ARCHIVE"/. "${STAGING}/wal/" 2>/dev/null || true
+  log "prod: $(find "${STAGING}/wal" -type f | wc -l) segments de journal archives"
+fi
 
 # ------------------------------------------------------------- 2. the workflow itself
 #
@@ -209,6 +255,25 @@ rclone copy "${STAGING}.tar.gz.age" "${REMOTE}/${KIND}/" --s3-no-check-bucket
 # stays as the sweeper for anything an older version of the script left behind.
 find "/var/backups/theetiptop/${KIND}" -mindepth 1 -maxdepth 1 -type d -mtime +2 -exec rm -rf {} + 2>/dev/null || true
 find "/var/backups/theetiptop/${KIND}" -mindepth 1 -maxdepth 1 -name '*.age' -mtime +2 -delete 2>/dev/null || true
+
+# LES SEGMENTS DE JOURNAL SE PURGENT AUSSI, ET C'EST VITAL.
+#
+# `archive_timeout=900` produit un segment de 16 Mo toutes les 15 minutes meme quand la base
+# ne fait rien, soit environ 1,5 Go par jour qui ne partiraient jamais. Le disque de cette
+# machine a deja atteint 100 % deux fois, et la production a repondu 404 les deux fois.
+#
+# Trois jours, pas deux. La restauration part de la base physique la plus ancienne encore
+# conservee localement, qui date de deux jours, et il faut tous les segments produits DEPUIS
+# elle pour rejouer jusqu'a aujourd'hui. Purger a deux jours couperait la chaine au moment
+# precis ou on en aurait besoin. Le jour de marge absorbe une sauvegarde qui aurait echoue.
+#
+# La retention longue est hors site, dans l'archive chiffree qui emporte une copie des
+# segments : trente jours, comme les dumps.
+if [[ "$KIND" == "daily" && -d "$WAL_ARCHIVE" ]]; then
+  avant=$(find "$WAL_ARCHIVE" -type f | wc -l)
+  find "$WAL_ARCHIVE" -type f -mtime +3 -delete 2>/dev/null || true
+  log "journaux: $avant segments avant purge, $(find "$WAL_ARCHIVE" -type f | wc -l) apres"
+fi
 
 case "$KIND" in
   daily)   rclone delete "${REMOTE}/daily/"   --min-age 30d ;;
