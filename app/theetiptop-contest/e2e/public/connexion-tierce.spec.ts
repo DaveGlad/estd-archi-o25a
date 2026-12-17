@@ -78,6 +78,50 @@ test.describe('connexion par Google et Facebook', () => {
     await expect(page.getByLabel(/adresse/i).first()).toBeVisible();
   });
 
+  /**
+   * WHY THIS ONE EXISTS.
+   *
+   * `signInWithProvider` awaited `signIn.social` and discarded the result. Better Auth does
+   * not throw, it returns `{ data, error }`, so a provider the API never registered came
+   * back as `PROVIDER_NOT_FOUND` and was dropped on the floor: the button spinner stopped,
+   * nothing appeared, and the visitor clicked again. Facebook was in exactly that state in
+   * production -- its client id and secret are empty, so `config.auth.facebook` is null and
+   * the provider is never declared to Better Auth.
+   *
+   * `errorCallbackURL` cannot cover it. That URL is where the PROVIDER returns the visitor
+   * after a refusal, which presupposes the round trip started; this failure happens before
+   * any redirect, so the message has to appear on the page they are already on.
+   *
+   * The test holds whether or not Facebook is configured later: with credentials the click
+   * redirects and the assertion below would fail, which is the correct signal that the
+   * environment changed and this expectation needs revisiting.
+   */
+  test('un fournisseur que l’API ne connait pas est annonce, pas avale', async ({ page }) => {
+    await page.goto('/connexion');
+
+    // LE CLIC EST REPETE JUSQU'A CE QUE LE MESSAGE PARAISSE, ET CE N'EST PAS DE LA
+    // COMPLAISANCE.
+    //
+    // Le bouton est rendu par le serveur, son `onClick` n'existe qu'une fois React hydrate.
+    // L'actionnabilite que Playwright attend -- visible, stable, non couvert -- est donc
+    // satisfaite avant que le gestionnaire soit attache, et un clic parti dans cet intervalle
+    // ne declenche rien du tout. Le premier passage de ce test a echoue exactement comme ca,
+    // sur un `next dev` qui compilait encore la route : 14,9 s au lieu de 3,8 s, et aucun
+    // message. `toPass` reclique jusqu'a ce que le composant reponde.
+    //
+    // Repeter le clic est sans effet de bord ici : l'API refuse le fournisseur avant tout
+    // redirection, donc rien n'est cree ni consomme.
+    await expect(async () => {
+      await page.getByRole('button', { name: /continuer avec facebook/i }).click();
+      await expect(
+        page.getByText(/la connexion avec facebook n’est pas disponible/i)
+      ).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+
+    // Le formulaire reste la : c'est le chemin qui fonctionne, et le message y renvoie.
+    await expect(page.getByLabel(/adresse/i).first()).toBeVisible();
+  });
+
   test('un fournisseur inconnu dans l’URL n’affiche rien', async ({ page }) => {
     await page.goto('/connexion?erreur=oauth&fournisseur=%3Cscript%3E');
 

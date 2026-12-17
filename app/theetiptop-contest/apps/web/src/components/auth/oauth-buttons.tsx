@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { signInWithProvider } from '@theetiptop-contest/api-client/auth';
+import { Alert } from '@theetiptop-contest/ui/alert';
 
 /**
  * Third-party sign-in, placed below the form.
@@ -30,14 +31,23 @@ export function OAuthButtons({
   callbackURL?: string;
 }) {
   const [pendingProvider, setPendingProvider] = useState<'google' | 'facebook' | null>(null);
+  // A refusal that happens BEFORE any redirect has nowhere else to be shown. The
+  // `errorCallbackURL` carried by `signInWithProvider` only catches failures on the way
+  // BACK from the provider, which presupposes the round trip began.
+  const [erreur, setErreur] = useState<string | null>(null);
 
   const base =
     'flex h-11 w-full items-center justify-center gap-3 rounded-[12px] text-[15px] font-medium transition-[background-color,border-color,transform] duration-150 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60';
 
   async function start(provider: 'google' | 'facebook') {
     setPendingProvider(provider);
+    setErreur(null);
     try {
-      await signInWithProvider(provider, callbackURL);
+      const resultat = await signInWithProvider(provider, callbackURL);
+      // Better Auth reports a refusal in its return value rather than by throwing, so this
+      // branch is the only place a provider the API never registered becomes visible. Before
+      // it existed the spinner simply stopped and the visitor clicked again.
+      if (!resultat.ok) setErreur(resultat.message);
     } finally {
       // Reached only if the redirect did not happen, a misconfigured provider, for
       // instance. Otherwise the page is already gone.
@@ -83,6 +93,14 @@ export function OAuthButtons({
           {label} avec Facebook
         </button>
       </div>
+
+      {/* `role="status"` rather than `alert`: the visitor caused this by clicking, so a
+          polite announcement is enough and an assertive one would interrupt them. */}
+      {erreur ? (
+        <div role="status">
+          <Alert tone="warning">{erreur}</Alert>
+        </div>
+      ) : null}
     </div>
   );
 }

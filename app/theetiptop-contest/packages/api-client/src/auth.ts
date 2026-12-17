@@ -78,14 +78,57 @@ function surLOrigineDuSite(cible: string): string {
 export async function signInWithProvider(
   provider: SocialProviderId,
   callbackURL = '/mon-compte'
-): Promise<void> {
-  await signIn.social({
+): Promise<SocialSignInResult> {
+  const result = await signIn.social({
     provider,
     callbackURL: surLOrigineDuSite(callbackURL),
     errorCallbackURL: surLOrigineDuSite(
       `/connexion?erreur=oauth&fournisseur=${provider}`
     ),
   });
+
+  // BETTER AUTH DOES NOT THROW, IT RETURNS `{ data, error }`.
+  //
+  // The earlier version awaited this call and discarded it, so a refusal was indistinguishable
+  // from a redirect that had not happened yet: the button span stopped, nothing appeared, and
+  // the visitor was left clicking it again. `signInWithPassword` below already reads
+  // `result.error`; this one simply never did.
+  //
+  // `errorCallbackURL` does not cover this case. It is where the PROVIDER sends the visitor
+  // back after a refused consent, which presupposes the round trip started. A provider the API
+  // never registered fails before any redirect, so nothing is ever navigated anywhere.
+  if (result.error) {
+    return { ok: false, message: messagePourLEchec(provider, result.error.code) };
+  }
+
+  // Reached only when no redirect was performed. On the normal path the browser has already
+  // left for the provider by the time this would run.
+  return { ok: true };
+}
+
+/** What a failed social sign-in reports back, so the button can say something true. */
+export type SocialSignInResult = { ok: true } | { ok: false; message: string };
+
+function messagePourLEchec(
+  provider: SocialProviderId,
+  code: string | undefined
+): string {
+  const nom =
+    SOCIAL_PROVIDERS.find((candidat) => candidat.id === provider)?.label ?? provider;
+
+  // PROVIDER_NOT_FOUND means the API never registered the provider at all, which is what
+  // happens when its client id and secret are empty: `config.auth.<provider>` resolves to
+  // null and Better Auth is never told the provider exists. That is a deployment state, not
+  // a visitor mistake, so the message does not invite them to retry something that cannot
+  // succeed until the application is declared with the provider.
+  // Apostrophe typographique, comme partout ailleurs dans l'interface francaise : la page
+  // de connexion rend deja « n’a pas abouti » pour l'echec au retour du fournisseur, et deux
+  // apostrophes differentes dans le meme encart se verraient.
+  if (code === 'PROVIDER_NOT_FOUND') {
+    return `La connexion avec ${nom} n’est pas disponible pour le moment. Utilisez le formulaire ci-dessus.`;
+  }
+
+  return `La connexion avec ${nom} n’a pas abouti. Réessayez, ou utilisez le formulaire ci-dessus.`;
 }
 
 /** Signs in with email and password, and reports the failure reason for the form to show. */
