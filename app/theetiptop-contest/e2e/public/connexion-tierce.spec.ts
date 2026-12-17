@@ -92,11 +92,31 @@ test.describe('connexion par Google et Facebook', () => {
    * after a refusal, which presupposes the round trip started; this failure happens before
    * any redirect, so the message has to appear on the page they are already on.
    *
-   * The test holds whether or not Facebook is configured later: with credentials the click
-   * redirects and the assertion below would fail, which is the correct signal that the
-   * environment changed and this expectation needs revisiting.
+   * The scenario only exists while the provider is unconfigured, so the test asks the API
+   * first and skips itself once Facebook answers. Without that probe it would turn red on
+   * the very environment where the feature finally works.
    */
-  test('un fournisseur que l’API ne connait pas est annonce, pas avale', async ({ page }) => {
+  test('un fournisseur que l’API ne connait pas est annonce, pas avale', async ({
+    page,
+    request,
+  }) => {
+    // L'ETAT EST DEMANDE A L'API, PAS SUPPOSE.
+    //
+    // Ce test decrit ce qui arrive quand un fournisseur n'est PAS configure. Le jour ou la
+    // cle Facebook est posee sur un environnement, le clic redirige vers Facebook et aucun
+    // message n'apparait : l'attente ci-dessous serait fausse, et le test echouerait sur un
+    // environnement parfaitement sain. Une sonde prealable evite ca -- 200 signifie que le
+    // fournisseur repond, donc que ce scenario ne s'applique plus ici.
+    const apiUrl = process.env['E2E_API_URL'] ?? 'http://localhost:3333';
+    const sonde = await request.post(`${apiUrl}/api/auth/sign-in/social`, {
+      data: { provider: 'facebook', callbackURL: `${apiUrl}/mon-compte` },
+      failOnStatusCode: false,
+    });
+    test.skip(
+      sonde.ok(),
+      'Facebook est configure sur cet environnement : le clic redirige, il n’y a pas de message a lire'
+    );
+
     await page.goto('/connexion');
 
     // LE CLIC EST REPETE JUSQU'A CE QUE LE MESSAGE PARAISSE, ET CE N'EST PAS DE LA
@@ -113,9 +133,12 @@ test.describe('connexion par Google et Facebook', () => {
     // redirection, donc rien n'est cree ni consomme.
     await expect(async () => {
       await page.getByRole('button', { name: /continuer avec facebook/i }).click();
+      // 5 s et non 2 : le message n'apparait qu'au retour de l'API, et un delai plus court
+      // fait reclamer un nouveau clic alors que le premier etait bon. Mesure : 10,7 s avec
+      // 2 s, contre moins d'une seconde ici, pour la meme robustesse.
       await expect(
         page.getByText(/la connexion avec facebook n’est pas disponible/i)
-      ).toBeVisible({ timeout: 2_000 });
+      ).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 20_000 });
 
     // Le formulaire reste la : c'est le chemin qui fonctionne, et le message y renvoie.

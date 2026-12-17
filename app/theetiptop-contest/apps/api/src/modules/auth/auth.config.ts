@@ -108,6 +108,15 @@ export function createAuth(prisma: PrismaService, config: AppConfig) {
         // être relevé pour tout le monde, ou par faire ignorer la suite.
         '/sign-in/email': { window: 60, max: config.auth.rateLimit.signIn },
         '/sign-up/email': { window: 60, max: config.auth.rateLimit.signUp },
+        // La connexion tierce manquait, et le symptome etait exactement celui decrit
+        // au-dessus. Mesure sur cet environnement : trois appels a `/sign-in/social`
+        // passent, le quatrieme repart en 429. La suite fonctionnelle clique sur Google
+        // puis Facebook dans plusieurs tests, depuis une seule adresse, et se retrouvait
+        // donc etranglee sur un chemin dont personne n'avait releve le plafond.
+        //
+        // Le meme reglage que `/sign-in/email` : c'est une connexion, et ajouter une
+        // troisieme variable d'environnement pour la meme intention les ferait diverger.
+        '/sign-in/social': { window: 60, max: config.auth.rateLimit.signIn },
         '/forget-password': { window: 300, max: 3 },
       },
     },
