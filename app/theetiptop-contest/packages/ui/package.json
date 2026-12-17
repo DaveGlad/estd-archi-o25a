@@ -37,6 +37,11 @@
       "import": "./src/ui/card.tsx",
       "default": "./src/ui/card.tsx"
     },
+    "./confirm-dialog": {
+      "types": "./src/ui/confirm-dialog.tsx",
+      "import": "./src/ui/confirm-dialog.tsx",
+      "default": "./src/ui/confirm-dialog.tsx"
+    },
     "./chart": {
       "types": "./src/ui/chart.tsx",
       "import": "./src/ui/chart.tsx",
