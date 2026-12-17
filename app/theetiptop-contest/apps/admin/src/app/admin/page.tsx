@@ -17,7 +17,11 @@ export const metadata: Metadata = {
 export default async function AdminDashboardPage() {
   const [contest, stats] = await Promise.all([getContest(), getStats()]);
 
-  const daysLeft = daysUntil(contest.endsAt);
+  // Meme correction que sur l'accueil public : `endsAt` ferme la caisse, pas le jeu, et
+  // compter jusqu'a cette date affichait "soit -14 jours restants" sur le tableau de bord
+  // le 17 decembre. L'echeance utile bascule sur `claimDeadline` une fois la caisse close.
+  const echeance = contest.isOpen ? contest.endsAt : contest.claimDeadline;
+  const daysLeft = Math.max(0, daysUntil(echeance));
 
   // Guarded divisions: on the morning the contest opens, `codesUsed` is 0 and an
   // unguarded ratio renders "NaN %" on the dashboard an administrator is watching.
@@ -35,8 +39,11 @@ export default async function AdminDashboardPage() {
           </p>
           <h1 className="mt-2 font-serif text-3xl">Tableau de bord</h1>
           <p className="mt-2 text-fg-muted">
-            Jeu ouvert jusqu&apos;au {formatDate(contest.endsAt)}, soit {daysLeft} jours
-            restants.
+            {contest.isOpen
+              ? `Jeu ouvert jusqu'au ${formatDate(contest.endsAt)}, soit ${daysLeft} jours restants.`
+              : contest.isPlayable
+                ? `Caisse fermée le ${formatDate(contest.endsAt)}. Saisie et réclamation ouvertes jusqu'au ${formatDate(contest.claimDeadline)}, soit ${daysLeft} jours.`
+                : `Jeu clos depuis le ${formatDate(contest.claimDeadline)}.`}
           </p>
         </div>
       </header>

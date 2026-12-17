@@ -287,8 +287,12 @@ services:
       traefik.http.routers.registry-racine.tls.certresolver: letsencrypt
       traefik.http.routers.registry-racine.service: registry
       traefik.http.routers.registry-racine.middlewares: vers-catalogue@docker
-      traefik.http.middlewares.vers-catalogue.redirectregex.regex: ^https?://([^/]+)/?$
-      traefik.http.middlewares.vers-catalogue.redirectregex.replacement: https://${1}/v2/_catalog
+      # Les `$` sont DOUBLES, et ce n'est pas une coquille : Compose interpole les valeurs
+      # de libelles avant de les passer a Traefik. Ecrit une seule fois, `${1}` serait
+      # remplace par une chaine vide et la redirection enverrait vers `https:///v2/_catalog`.
+      # Meme piege que les hachages bcrypt du fichier d'environnement du workflow.
+      traefik.http.middlewares.vers-catalogue.redirectregex.regex: ^https?://([^/]+)/?$$
+      traefik.http.middlewares.vers-catalogue.redirectregex.replacement: https://$${1}/v2/_catalog
     logging: *default-logging
 
   # -------------------------------------------------------------- metrics

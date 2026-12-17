@@ -57,7 +57,25 @@ export default async function HomePage() {
     getStores(),
   ]);
 
-  const daysLeft = daysUntil(contest.endsAt);
+  // LE COMPTE A REBOURS SUIT LA DATE QUI LIMITE REELLEMENT LE VISITEUR.
+  //
+  // `endsAt` ferme la CAISSE, pas le jeu. Un code se joue jusqu'a `claimDeadline`, trente
+  // jours plus tard : c'est la fenetre que `peutJouer` ouvre dans contest-rules, et que
+  // l'API resume dans `isPlayable`. Compter jusqu'a `endsAt` affichait donc "-14" sur la
+  // page d'accueil publique le 17 decembre, alors que le jeu etait toujours ouvert et que
+  // 497 960 codes restaient jouables.
+  //
+  // Tant que la caisse distribue, l'echeance utile est `endsAt` : au-dela, le visiteur
+  // n'obtiendra plus de code. Ensuite c'est `claimDeadline`, derniere date a laquelle le
+  // code qu'il detient deja vaut encore un lot.
+  //
+  // Les drapeaux viennent de l'API et non d'une comparaison de dates ici : le serveur fait
+  // autorite sur l'heure, et deux implementations de la meme fenetre finiraient par
+  // diverger. `Math.max` est la ceinture de securite -- une fois le jeu clos pour de bon,
+  // la page affiche 0 et jamais un nombre negatif.
+  const echeance = contest.isOpen ? contest.endsAt : contest.claimDeadline;
+  const daysLeft = Math.max(0, daysUntil(echeance));
+  const libelleJours = contest.isOpen ? 'Jours restants' : 'Jours pour jouer';
   const newStore = stores.find((store) => store.isNew);
 
   return (
@@ -138,7 +156,7 @@ export default async function HomePage() {
               className="mt-12 grid max-w-lg grid-cols-3 gap-8 border-t border-border pt-7"
             >
               {[
-                { label: 'Jours restants', value: String(daysLeft) },
+                { label: libelleJours, value: String(daysLeft) },
                 {
                   label: 'Codes en jeu',
                   value: formatCount(contest.plannedCodeCount),
