@@ -9,6 +9,7 @@ import { cn } from '@theetiptop-contest/ui/utils';
 import { Container } from '@theetiptop-contest/ui/container';
 import { Logo } from '@theetiptop-contest/ui/logo';
 import { ThemeToggle } from '@theetiptop-contest/ui/theme-toggle';
+import { ConfirmDialog } from '@theetiptop-contest/ui/confirm-dialog';
 import { signOut } from '@theetiptop-contest/api-client/auth';
 
 const nav = [
@@ -29,8 +30,13 @@ export function SiteHeader({ user }: { user: HeaderUser | null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [signingOut, startSignOut] = useTransition();
+  // La deconnexion demande une confirmation : elle est a un clic d'un bouton rond sans
+  // libelle visible, voisin immediat du lien vers le compte. La rattraper coute une
+  // reconnexion complete, et on perd la page ou l'on etait.
+  const [confirmationOuverte, setConfirmationOuverte] = useState(false);
 
   function handleSignOut() {
+    setConfirmationOuverte(false);
     startSignOut(async () => {
       await signOut();
       // `refresh()` as well as `push()`: the layout read the session server-side, so the
@@ -94,7 +100,7 @@ export function SiteHeader({ user }: { user: HeaderUser | null }) {
               </Link>
               <button
                 type="button"
-                onClick={handleSignOut}
+                onClick={() => setConfirmationOuverte(true)}
                 disabled={signingOut}
                 className="hidden size-10 place-items-center rounded-full border border-border transition-colors hover:border-fg-muted/45 hover:bg-muted disabled:opacity-60 md:grid"
               >
@@ -150,7 +156,7 @@ export function SiteHeader({ user }: { user: HeaderUser | null }) {
                     type="button"
                     onClick={() => {
                       setOpen(false);
-                      handleSignOut();
+                      setConfirmationOuverte(true);
                     }}
                     disabled={signingOut}
                     className="flex w-full items-center gap-2 rounded-[10px] px-3 py-3.5 text-left text-[15.5px] hover:bg-muted disabled:opacity-60"
@@ -164,6 +170,22 @@ export function SiteHeader({ user }: { user: HeaderUser | null }) {
           </Container>
         </nav>
       )}
+
+      {/* Rendu meme ferme : monter le dialogue au moment de l'ouverture ferait courir
+          `showModal()` contre la peinture, et les navigateurs ne s'accordent pas sur le
+          deplacement du focus dans ce cas. */}
+      <ConfirmDialog
+        ouvert={confirmationOuverte}
+        titre="Se déconnecter ?"
+        libelleConfirmer="Se déconnecter"
+        libelleAnnuler="Rester connecté"
+        enCours={signingOut}
+        onConfirmer={handleSignOut}
+        onAnnuler={() => setConfirmationOuverte(false)}
+      >
+        Vous reviendrez sur l’accueil. Vos gains et vos codes déjà joués sont conservés, il
+        suffira de vous reconnecter pour les retrouver.
+      </ConfirmDialog>
     </header>
   );
 }

@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
-import { Download } from 'lucide-react';
 import { Container, PageHeader } from '@theetiptop-contest/ui/container';
-import { Button } from '@theetiptop-contest/ui/button';
 import { Alert } from '@theetiptop-contest/ui/alert';
+import { BoutonTelechargerReglement } from '../../../../components/reglement/bouton-telecharger';
 import { getContest, getGrandPrize, getTicketPrizes } from '@theetiptop-contest/api-client/server';
 import { formatCount, formatDate, formatPrice } from '@theetiptop-contest/ui/utils';
 
@@ -27,10 +26,10 @@ export default async function ReglementPage() {
         intro={`Déposé le ${formatDate(contest.rulesFiledAt ?? contest.startsAt)} auprès de ${contest.bailiffName}, huissier de justice.`}
       />
       <Container className="py-14">
-        <Button variant="secondary">
-          <Download className="size-4" aria-hidden="true" />
-          Télécharger le règlement en PDF
-        </Button>
+        {/* Le bouton etait un `<Button>` sans `href` ni `onClick` : il ne faisait rien, et
+            il est reste comme ca en production. Voir le composant pour pourquoi
+            l'impression plutot qu'un fichier depose dans `public/`. */}
+        <BoutonTelechargerReglement />
 
         <div className="rich-text mt-10">
           <h2>Article 1, organisateur</h2>
