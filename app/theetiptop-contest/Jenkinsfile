@@ -32,9 +32,20 @@ pipeline {
   options {
     timestamps()
     ansiColor('xterm')
-    // A pipeline that hangs holds an executor forever. 45 minutes is well above the
-    // measured worst case (~12 min with a cold cache).
-    timeout(time: 45, unit: 'MINUTES')
+    // A pipeline that hangs holds an executor forever, so there has to be a ceiling.
+    //
+    // IT MUST BE LARGER THAN THE APPROVAL WINDOW, AND IT WAS NOT.
+    //
+    // This budget covers the WHOLE run, waiting for a human included. At 45 minutes it was
+    // smaller than the 60-minute window that `Approve production` offers, so that window
+    // could never be honoured: build 1 of v1.2.0 spent twelve minutes on its stages, waited
+    // for an approval that nobody could give in the thirty-three minutes left, and died on
+    // "Timeout has been exceeded" with every image already built, scanned and pushed.
+    //
+    // 90 minutes leaves room for the measured worst case (~20 min with a cold cache) plus
+    // the full hour the approval promises. The wait itself costs nothing: that stage runs
+    // `agent none` and holds no executor while it waits.
+    timeout(time: 90, unit: 'MINUTES')
     buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
     // `nx affected` compares against a base commit, which a shallow clone does not have.
     // Task W19 of the backlog: the depth-1 default silently makes every build a full build.
