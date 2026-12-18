@@ -30,6 +30,7 @@ export * from './ui/bar';
 export * from './ui/button';
 export * from './ui/card';
 export * from './ui/chart';
+export * from './ui/confirm-dialog';
 export * from './ui/field';
 export * from './ui/input';
 export * from './ui/prize-status';

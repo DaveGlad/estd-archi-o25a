@@ -132,6 +132,39 @@ export function createAuth(prisma: PrismaService, config: AppConfig) {
 
     socialProviders,
 
+    /**
+     * Rattacher un second fournisseur à un compte qui existe déjà.
+     *
+     * WHY THIS IS OFF BY DEFAULT, AND WHY TURNING IT ON IS STILL DEFENSIBLE.
+     *
+     * Better Auth refuses the link by default and answers `account_not_linked`. The attack
+     * it blocks is real: if any provider could attach itself to an existing account by
+     * matching an address, creating a Facebook profile that claims somebody's address would
+     * hand over their account, prizes included.
+     *
+     * What makes the refusal unnecessary here is that both providers VERIFY the address
+     * before handing it over. Google and Facebook only release an address they own, so a
+     * match is evidence rather than a claim. `trustedProviders` is exactly that list, and
+     * it deliberately excludes `credential`: an address typed into our own sign-up form is
+     * never verified -- no transactional mail provider is in the stack, see
+     * `requireEmailVerification` above -- so trusting it would reopen the hole.
+     *
+     * `allowDifferentEmails` stays at its default of false. Linking happens only when the
+     * two addresses match; a provider offering a different one creates a separate account,
+     * as it does today.
+     *
+     * The case that forced this: a visitor who signed in with Google in production on
+     * 14 December, then came back through Facebook with the same address and was refused.
+     * Three `account_not_linked` in the log within forty seconds, and nothing on screen
+     * explaining that the fix was to use the first provider.
+     */
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ['google', 'facebook'],
+      },
+    },
+
     user: {
       /**
        * Business fields carried alongside Better Auth's own.

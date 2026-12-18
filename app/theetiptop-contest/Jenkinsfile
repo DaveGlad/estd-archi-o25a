@@ -32,9 +32,20 @@ pipeline {
   options {
     timestamps()
     ansiColor('xterm')
-    // A pipeline that hangs holds an executor forever. 45 minutes is well above the
-    // measured worst case (~12 min with a cold cache).
-    timeout(time: 45, unit: 'MINUTES')
+    // A pipeline that hangs holds an executor forever, so there has to be a ceiling.
+    //
+    // IT MUST BE LARGER THAN THE APPROVAL WINDOW, AND IT WAS NOT.
+    //
+    // This budget covers the WHOLE run, waiting for a human included. At 45 minutes it was
+    // smaller than the 60-minute window that `Approve production` offers, so that window
+    // could never be honoured: build 1 of v1.2.0 spent twelve minutes on its stages, waited
+    // for an approval that nobody could give in the thirty-three minutes left, and died on
+    // "Timeout has been exceeded" with every image already built, scanned and pushed.
+    //
+    // 90 minutes leaves room for the measured worst case (~20 min with a cold cache) plus
+    // the full hour the approval promises. The wait itself costs nothing: that stage runs
+    // `agent none` and holds no executor while it waits.
+    timeout(time: 90, unit: 'MINUTES')
     buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
     // `nx affected` compares against a base commit, which a shallow clone does not have.
     // Task W19 of the backlog: the depth-1 default silently makes every build a full build.
@@ -770,6 +781,24 @@ pipeline {
             // config Playwright laisse `httpCredentials` a undefined et n'envoie aucun
             // en-tete. Une chaine vide ferait la meme chose -- `'' && x` est faux -- mais
             // ne rien passer du tout se lit mieux dans le journal du build.
+            //
+            // `--max-failures=5` EXISTE POUR QUE LE RAPPORT SOIT ECRIT.
+            //
+            // Sans lui, une suite largement cassee ne rend rien du tout. Les builds 64, 65
+            // et 66 de develop l'ont montre : 34 echecs, chacun atteignant le delai de garde
+            // de 60 s puis rejoue une fois, soit environ deux minutes piece. Le budget de 45
+            // minutes du pipeline etait epuise avant que Playwright n'ecrive son fichier
+            // JUnit et son rapport HTML, et les trois builds sont morts en ABORTED sans dire
+            // pourquoi. Le JUnit archive ne contenait que les tests Vitest.
+            //
+            // Cinq et non un : un seul echec peut etre un test instable, et s'arreter la
+            // masquerait les quatre suivants, qui sont justement ce qui revele un motif. A
+            // cinq, une panne systemique coupe court -- cinq echecs disent deja que quelque
+            // chose de commun est casse -- tandis qu'un ou deux accidents laissent la suite
+            // aller au bout.
+            //
+            // Les rejeux restent actifs. Ils absorbent les instabilites reelles, et le drapeau
+            // ci-dessus suffit a borner le temps perdu quand ils n'y suffisent pas.
             def jouerLaSuite = { identifiants ->
               sh """
                 docker run --rm --network host --ipc=host \
@@ -782,7 +811,7 @@ pipeline {
                   -e E2E_API_URL=${api} \
                   ${identifiants} \
                   mcr.microsoft.com/playwright:v1.65.0-noble \
-                  npx playwright test
+                  npx playwright test --max-failures=5
               """
             }
 
