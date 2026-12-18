@@ -10,6 +10,7 @@ import {
   Search,
   Settings,
   Shuffle,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { cn } from '@theetiptop-contest/ui/utils';
@@ -28,6 +29,7 @@ const adminNav: Item[] = [
   { href: '/admin/statistiques', label: 'Statistiques', icon: BarChart3 },
   { href: '/admin/participants', label: 'Participants', icon: Users },
   { href: '/admin/export', label: 'Export emailing', icon: Download },
+  { href: '/admin/employes', label: 'Les employés', icon: UserPlus },
   { href: '/admin/parametrage', label: 'Paramétrage du jeu', icon: Settings },
   { href: '/admin/tirage', label: 'Tirage au sort', icon: Shuffle },
   // An administrator settling a dispute needs to see what an employee sees; without this

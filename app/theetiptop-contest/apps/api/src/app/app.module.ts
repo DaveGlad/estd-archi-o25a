@@ -19,6 +19,7 @@ import { MaintenanceModule } from '../modules/maintenance/maintenance.module.js'
 import { MetricsModule } from '../modules/metrics/metrics.module.js';
 import { ParticipationsModule } from '../modules/participations/participations.module.js';
 import { PosModule } from '../modules/pos/pos.module.js';
+import { StaffModule } from '../modules/staff/staff.module.js';
 import { StatsModule } from '../modules/stats/stats.module.js';
 import { UsersModule } from '../modules/users/users.module.js';
 
@@ -49,6 +50,7 @@ import { UsersModule } from '../modules/users/users.module.js';
 
     // --- Back office ---
     EmployeeModule, // customer search, prize handover
+    StaffModule, // administrator creates shop employees
     StatsModule, // administrator dashboard
     ExportModule, // opt-in mailing base
     DrawModule, // grand prize draw
