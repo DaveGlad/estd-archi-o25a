@@ -14,7 +14,10 @@ export type AuditAction =
   | 'ACCOUNT_ANONYMIZED'
   | 'CODES_DISPENSED'
   | 'CODE_VOIDED'
-  | 'CONTEST_UPDATED';
+  | 'CONTEST_UPDATED'
+  // Qui a recrute qui. Un compte employe peut remettre des lots, donc sa creation doit
+  // laisser une trace nominative au meme titre qu'une remise.
+  | 'EMPLOYEE_CREATED';
 
 export interface AuditEntry {
   /** Who acted. For a till, the synthetic account the API key maps to. */

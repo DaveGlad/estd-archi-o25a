@@ -151,3 +151,51 @@ export interface ListParticipationsQuery {
 /** Page size cap. Above this, a single response becomes slower than a second request. */
 export const PARTICIPATIONS_MAX_PAGE_SIZE = 100;
 export const PARTICIPATIONS_DEFAULT_PAGE_SIZE = 25;
+
+/* ------------------------------------------------------------------ les employés */
+
+/** Un employé de boutique, tel que l'administrateur le voit dans sa liste. */
+export interface EmployeeDto {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  /** La boutique de rattachement. `null` tant qu'aucune ne lui est affectée. */
+  storeId: string | null;
+  storeName: string | null;
+  createdAt: string;
+}
+
+/** Ce que l'administrateur saisit pour créer un employé. */
+export interface CreateEmployeeInput {
+  email: string;
+  firstName: string;
+  lastName: string;
+  /** Obligatoire : un employé sert une boutique, et la remise d'un lot y est rattachée. */
+  storeId: string;
+}
+
+/**
+ * Le résultat d'une création, mot de passe initial compris.
+ *
+ * WHY THE PASSWORD COMES BACK IN THE RESPONSE, AND ONLY HERE.
+ *
+ * There is no transactional mail provider in the stack -- see `requireEmailVerification`
+ * in auth.config.ts -- so nothing can send the new employee their credentials. The
+ * administrator has to read them out, and for that the password has to reach the screen
+ * exactly once.
+ *
+ * It is generated rather than typed by the administrator: a human choosing passwords for a
+ * team produces "Boutique2026" ten times, and that single string then opens every till.
+ *
+ * It is never retrievable afterwards. Better Auth stores only the hash, and no endpoint
+ * returns it: losing it means resetting it, which is the correct trade.
+ */
+export interface CreateEmployeeResult {
+  employee: EmployeeDto;
+  /** À lire une seule fois, à l'écran. Aucun appel ultérieur ne le renverra. */
+  motDePasseInitial: string;
+}
+
+/** Les refus que le back-office doit savoir expliquer. */
+export type CreateEmployeeRefusal = 'EMAIL_TAKEN' | 'STORE_NOT_FOUND';
