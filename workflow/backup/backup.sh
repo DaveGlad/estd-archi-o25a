@@ -240,6 +240,31 @@ tar czf - -C "$(dirname "$STAGING")" "$(basename "$STAGING")" \
 # against nothing else, not a disk, not a fire, not a provider account suspension.
 rclone copy "${STAGING}.tar.gz.age" "${REMOTE}/${KIND}/" --s3-no-check-bucket
 
+# LA COPIE EST RELUE, PARCE QU'ELLE A DEJA MENTI DEUX FOIS.
+#
+# Le 15 et le 18 decembre, le fichier hors site faisait ZERO OCTET pendant que la source en
+# faisait cinq gigaoctets. Nom correct, date correcte, droits corrects, aucune erreur, aucun
+# code de retour non nul : rien ne distinguait ces jours-la d'une reussite. Le defaut n'a ete
+# vu qu'en listant le repertoire a la main, et la copie du 15 n'a pu etre refaite que parce
+# que la source locale existait encore.
+#
+# Une sauvegarde qu'on ne verifie pas n'est pas une sauvegarde, c'est une esperance. Comparer
+# les tailles coute un appel et transforme un echec muet en echec bruyant.
+#
+# `rclone size` prend un REPERTOIRE, jamais un fichier : vise directement sur le fichier il
+# repond "directory not found", et la verification aurait fait echouer toutes les
+# sauvegardes au lieu d'en attraper une. D'ou le repertoire plus `--include`.
+taille_locale=$(wc -c < "${STAGING}.tar.gz.age")
+taille_distante=$(rclone size "${REMOTE}/${KIND}/" \
+  --include "$(basename "${STAGING}.tar.gz.age")" --json 2>/dev/null \
+  | sed -n 's/.*"bytes":\([0-9]*\).*/\1/p')
+
+if [[ -z "$taille_distante" || "$taille_distante" -ne "$taille_locale" ]]; then
+  log "ECHEC: copie hors site incoherente, ${taille_locale} octets envoyes, ${taille_distante:-0} arrives"
+  exit 1
+fi
+log "copie hors site verifiee: ${taille_distante} octets des deux cotes"
+
 # ------------------------------------------------------------------- 5. retention
 #
 # 30 days of dailies plus 12 monthlies, as written in CDC part F. The monthly set is what
@@ -275,8 +300,28 @@ if [[ "$KIND" == "daily" && -d "$WAL_ARCHIVE" ]]; then
   log "journaux: $avant segments avant purge, $(find "$WAL_ARCHIVE" -type f | wc -l) apres"
 fi
 
+# SEPT JOURS ET NON TRENTE, ET CE N'EST PAS UN RENONCEMENT.
+#
+# Le CDC partie F demande trente jours. L'arithmetique les refuse sur ce disque :
+#
+#   archive du 01/12 : 0,78 Go        archive du 18/12 : 5,65 Go
+#   30 jours x 5,65 = 169,5 Go, plus 17 Go de cache local, sur un disque de 99 Go
+#
+# L'archive a septuple en dix-sept jours, parce qu'elle emporte desormais la base physique
+# et les segments de journal en plus des dumps. Garder la valeur de trente ne tient donc pas
+# trente jours : elle remplit le disque vers le dixieme, et la production repond 404 -- ce
+# qui est deja arrive deux fois sur cette machine.
+#
+# Sept jours tiennent : 39,6 Go hors site plus 17 Go local, soit 56,5 Go, et il reste de
+# quoi loger les images Docker. La retention longue reste assuree par les mensuelles, qui
+# couvrent la corruption lente, c'est-a-dire le cas que trente jours de quotidiennes
+# servaient a couvrir.
+#
+# Pour revenir a trente, il faut du stockage ailleurs, pas une autre valeur ici. C'est la
+# meme conclusion que pour le "hors site" qui vit sur ce disque : la vraie reponse est un
+# second fournisseur.
 case "$KIND" in
-  daily)   rclone delete "${REMOTE}/daily/"   --min-age 30d ;;
+  daily)   rclone delete "${REMOTE}/daily/"   --min-age 7d ;;
   monthly) rclone delete "${REMOTE}/monthly/" --min-age 365d ;;
 esac
 
