@@ -204,7 +204,9 @@ export default async function ParticipantsPage({
           )}
 
           <p className="text-sm text-fg-muted">
-            {formatCount((result.page - 1) * result.pageSize + 1)}–
+            {/* « à » plutot qu'un demi-cadratin : un intervalle se lit en toutes lettres
+                en francais, et le tiret long est proscrit de l'interface. */}
+            {formatCount((result.page - 1) * result.pageSize + 1)} à{' '}
             {formatCount(Math.min(result.page * result.pageSize, result.total))} sur{' '}
             {formatCount(result.total)}
           </p>

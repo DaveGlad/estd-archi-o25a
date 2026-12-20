@@ -130,7 +130,7 @@ function PanneauMotDePasse({
           <Ligne libelle="Employé">
             {employee.firstName} {employee.lastName}
           </Ligne>
-          <Ligne libelle="Boutique">{employee.storeName ?? '—'}</Ligne>
+          <Ligne libelle="Boutique">{employee.storeName ?? 'Aucune'}</Ligne>
           <Ligne libelle="Identifiant">
             <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{employee.email}</code>
           </Ligne>

@@ -14,7 +14,7 @@
  * step or leaves the question open.
  *
  * Silence is not consent. There is no "dismiss" that writes anything. A visitor who
- * ignores the banner keeps `null`, which every caller must read as refusal — see
+ * ignores the banner keeps `null`, which every caller must read as refusal -- see
  * `categorieAutorisee`, which defaults to false rather than to "not yet decided".
  *
  * A choice expires. The CNIL caps the lifetime of a consent at thirteen months, and the
