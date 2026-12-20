@@ -17,7 +17,13 @@ export type AuditAction =
   | 'CONTEST_UPDATED'
   // Qui a recrute qui. Un compte employe peut remettre des lots, donc sa creation doit
   // laisser une trace nominative au meme titre qu'une remise.
-  | 'EMPLOYEE_CREATED';
+  | 'EMPLOYEE_CREATED'
+  | 'EMPLOYEE_UPDATED'
+  // La desactivation coupe l'acces d'une personne a un outil de travail. Elle se discute,
+  // donc elle se date et se nomme.
+  | 'EMPLOYEE_DISABLED'
+  | 'EMPLOYEE_ENABLED'
+  | 'EMPLOYEE_PASSWORD_RESET';
 
 export interface AuditEntry {
   /** Who acted. For a till, the synthetic account the API key maps to. */

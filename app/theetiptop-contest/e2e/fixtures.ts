@@ -113,6 +113,34 @@ export async function prizeOfCode(code: string): Promise<string> {
 }
 
 /**
+ * Supprime le compte employé qu'un test s'est créé, s'il existe.
+ *
+ * Called from `beforeAll` as well as `afterAll`. Before, because the account is created
+ * through the back office and a second run would otherwise hit EMAIL_TAKEN on a row left
+ * behind by a run that failed halfway; after, so the suite leaves the seed as it found it.
+ *
+ * A plain `delete` is enough, and the schema is what says so. `Session` and `Account`
+ * cascade. The three relations that would block a delete -- `Participation.userId`,
+ * `PrizeRedemption.issuedById` and `AuditLog.userId` -- all point at a user who DID
+ * something, and this account never does: the test never plays a code with it and never
+ * hands a prize over, and the audit rows the lifecycle writes belong to the administrator
+ * who acted, not to the employee acted upon.
+ *
+ * That is also why this helper is for a test's own account and nothing else. Pointed at a
+ * real employee it would raise a foreign-key error rather than delete anything, which is
+ * precisely the protection `disabledAt` exists to work around.
+ */
+export async function supprimerEmploye(email: string): Promise<void> {
+  const prisma = createClient();
+
+  try {
+    await prisma.user.deleteMany({ where: { email, role: 'EMPLOYEE' } });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+/**
  * Clears the rate-limit counters for a customer.
  *
  * The API limits code submission to 10 attempts per 10 minutes per account, the

@@ -169,6 +169,16 @@ test.describe('grand prize draw', () => {
     // There are three states, not two, and the third is the one that broke the rewrite:
     // open, closed with no draw yet, and closed with the draw already done. In the third
     // the confirmation field is gone, because there is nothing left to confirm.
+    //
+    // WHETHER THE DRAW HAS RUN IS ASKED FIRST, AND BEFORE WHETHER THE CONTEST IS OPEN.
+    //
+    // The two questions are not nested the way the first rewrite assumed. "Open" was read
+    // as implying "not yet drawn", and on 20 December the development database held both
+    // at once: a draw executed on 9 December, when the closing date was 2 December, and a
+    // closing date since moved to 17 January. The screen handles that correctly, `draw` is
+    // tested before `stillOpen` in `tirage/page.tsx`, so it reports "Effectué" and offers
+    // nothing to confirm. The test was the only thing that got it wrong, and it failed for
+    // a fourth state rather than for a defect.
     const apiUrl = process.env['E2E_API_URL'] ?? 'http://localhost:3333';
     const contest = await (await request.get(`${apiUrl}/v1/contest`)).json();
     const ouvert = new Date(contest.endsAt).getTime() > Date.now();
@@ -178,6 +188,15 @@ test.describe('grand prize draw', () => {
 
     const confirmation = page.getByRole('textbox', { name: /TIRER/ });
     const refus = page.getByText(/après la clôture du jeu/i);
+
+    if ((await confirmation.count()) === 0) {
+      // Already drawn, whatever the dates say. The screen owes the administrator its
+      // outcome: the date it ran, and a winner. A blank page here would mean the one
+      // irreversible operation of the back office left no trace.
+      await expect(page.getByText(/effectué/i).first()).toBeVisible();
+      await expect(refus).toHaveCount(0);
+      return;
+    }
 
     if (ouvert) {
       // The control is deliberately NOT disabled before the closing date: the API owns
@@ -191,16 +210,6 @@ test.describe('grand prize draw', () => {
 
     // Closed. The refusal must not appear, whatever else the screen shows.
     await expect(refus).toHaveCount(0);
-
-    if ((await confirmation.count()) === 0) {
-      // The draw has already run. The screen owes the administrator its outcome: a
-      // winner, or at least the statement that it took place. A blank page here would
-      // mean the one irreversible operation of the back office left no trace.
-      await expect(
-        page.getByText(/tirage|gagnant/i).first(),
-      ).toBeVisible();
-      return;
-    }
 
     // Closed and not yet drawn: the confirmation is there and the rule is stated, which
     // is all this test may assert without actually performing the draw. Running it would

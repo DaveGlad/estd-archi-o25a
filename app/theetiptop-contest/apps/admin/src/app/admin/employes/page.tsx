@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { Container } from '@theetiptop-contest/ui/container';
 import { Card, CardBody, CardHeader, CardTitle } from '@theetiptop-contest/ui/card';
-import { Table, Td, Th } from '@theetiptop-contest/ui/table';
+import { Table, Th } from '@theetiptop-contest/ui/table';
 import { getStores, listEmployees } from '@theetiptop-contest/api-client/server';
 
 import { EmployeeForm } from '../../../components/back-office/employee-form';
+import { EmployeeRow } from '../../../components/back-office/employee-row';
 
 export const metadata: Metadata = {
   title: 'Les employés',
@@ -22,9 +23,20 @@ export const metadata: Metadata = {
  * La liste existe pour une raison précise : sans elle, un administrateur recrée un compte
  * qui existe déjà, se heurte à EMAIL_TAKEN, et n'a aucun moyen de savoir à qui appartient
  * l'adresse en conflit.
+ *
+ * WHY THE WHOLE LIFECYCLE IS HERE AND NOT ONLY CREATION.
+ *
+ * A back office that can only create accounts leaves every later event to whoever has
+ * database access: an employee leaves, a name was misspelt, a password was written on a
+ * till receipt. Each of those ended up as an `UPDATE` typed by hand against production,
+ * which is both unaudited and one `WHERE` clause away from hitting every row. The four
+ * actions on each line cover them, and each one writes to the audit log.
  */
 export default async function EmployesPage() {
   const [employees, stores] = await Promise.all([listEmployees(), getStores()]);
+
+  const desactives = employees.filter((employee) => employee.disabledAt !== null).length;
+  const actifs = employees.length - desactives;
 
   return (
     <Container className="py-10">
@@ -36,21 +48,26 @@ export default async function EmployesPage() {
         </p>
       </header>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-start">
-        <EmployeeForm stores={stores} />
+      {/* La liste passe pleine largeur et le formulaire au-dessus, parce que chaque ligne
+          porte maintenant quatre commandes : dans une colonne a 50 %, elles se repliaient
+          sur trois rangs et la ligne devenait plus haute que large. */}
+      <div className="space-y-8">
+        <div className="max-w-xl">
+          <EmployeeForm stores={stores} />
+        </div>
 
         <Card>
           <CardHeader>
             <CardTitle>
               {employees.length === 0
                 ? 'Aucun employé'
-                : `${employees.length} employé${employees.length > 1 ? 's' : ''}`}
+                : `${actifs} en service${desactives > 0 ? `, ${desactives} désactivé${desactives > 1 ? 's' : ''}` : ''}`}
             </CardTitle>
           </CardHeader>
           <CardBody>
             {employees.length === 0 ? (
               <p className="text-fg-muted">
-                Aucun compte employé n’existe encore. Le formulaire ci-contre en crée un.
+                Aucun compte employé n’existe encore. Le formulaire ci-dessus en crée un.
               </p>
             ) : (
               <Table>
@@ -59,19 +76,13 @@ export default async function EmployesPage() {
                     <Th>Nom</Th>
                     <Th>Adresse</Th>
                     <Th>Boutique</Th>
+                    <Th>Statut</Th>
+                    <Th>Actions</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {employees.map((employee) => (
-                    <tr key={employee.id}>
-                      <Td>
-                        {employee.firstName} {employee.lastName}
-                      </Td>
-                      <Td>{employee.email}</Td>
-                      {/* « Aucune » plutot qu'un cadratin : un mot se lit a voix haute
-                          par un lecteur d'ecran, un tiret long ne se lit pas. */}
-                      <Td>{employee.storeName ?? 'Aucune'}</Td>
-                    </tr>
+                    <EmployeeRow key={employee.id} employee={employee} stores={stores} />
                   ))}
                 </tbody>
               </Table>
