@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Button } from './button';
 
 /**
@@ -50,6 +50,17 @@ export function ConfirmDialog({
 }) {
   const reference = useRef<HTMLDialogElement>(null);
 
+  /**
+   * L'identifiant du titre est unique par instance, et pas écrit en dur.
+   *
+   * A dialog stays mounted while closed, by design, see above. A list that renders one per
+   * row therefore has as many of these in the document at once as it has rows: the
+   * employee list mounts two per employee. With a fixed id, `aria-labelledby` resolves to
+   * whichever one the parser saw first, so every dialog on the page announces the title of
+   * the first row's.
+   */
+  const identifiantDuTitre = useId();
+
   useEffect(() => {
     const dialogue = reference.current;
     if (!dialogue) return;
@@ -72,11 +83,11 @@ export function ConfirmDialog({
       onClose={() => {
         if (!enCours) onAnnuler();
       }}
-      aria-labelledby="titre-confirmation"
+      aria-labelledby={identifiantDuTitre}
       className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-[14px] border border-border bg-surface p-0 text-fg backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
     >
       <div className="p-6">
-        <h2 id="titre-confirmation" className="font-serif text-xl">
+        <h2 id={identifiantDuTitre} className="font-serif text-xl">
           {titre}
         </h2>
 

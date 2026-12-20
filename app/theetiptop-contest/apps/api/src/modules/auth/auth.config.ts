@@ -13,6 +13,7 @@
 
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 
 import type { AppConfig } from '../../config/env.js';
 import type { PrismaService } from '../../infra/prisma/prisma.service.js';
@@ -185,6 +186,11 @@ export function createAuth(prisma: PrismaService, config: AppConfig) {
 
         role: { type: 'string', required: false, defaultValue: 'CUSTOMER', input: false },
         storeId: { type: 'string', required: false, input: false },
+        // `input: false` comme les deux au-dessus, et c'est la precaution qui compte :
+        // sans cela, un formulaire public pourrait poster `disabledAt: null` et lever sa
+        // propre desactivation. Le champ est lu par `SessionGuard` et ecrit uniquement par
+        // les routes `admin/employees`.
+        disabledAt: { type: 'date', required: false, input: false },
         marketingConsent: { type: 'boolean', required: false, defaultValue: false, input: false },
         marketingConsentAt: { type: 'date', required: false, input: false },
         termsAcceptedAt: { type: 'date', required: false, input: false },
@@ -195,6 +201,53 @@ export function createAuth(prisma: PrismaService, config: AppConfig) {
     session: {
       expiresIn: SESSION_MAX_AGE_SECONDS,
       updateAge: SESSION_UPDATE_AGE_SECONDS,
+    },
+
+    /**
+     * Un compte désactivé n'obtient pas de session, et l'écran peut le dire.
+     *
+     * WHY THIS EXISTS WHEN `SessionGuard` ALREADY REFUSES THE ACCOUNT.
+     *
+     * The guard answers 401 to every authenticated call, which is the security boundary and
+     * stays. What it cannot do is explain anything: the back office's layout sees a `null`
+     * user, cannot tell "signed out" from "disabled", and sends the person back to the login
+     * form. They had just typed the right password, so they type it again, and again. The
+     * behaviour was correct and unusable.
+     *
+     * WHY `after` AND NOT `before`.
+     *
+     * Refusing before the password is checked would turn the login form into an account
+     * detector: type any address, and a different answer for a disabled employee than for an
+     * unknown one tells you which staff addresses exist. Running after means the credentials
+     * were already correct, so the caller is the account holder and is told something about
+     * their own account rather than about somebody else's.
+     *
+     * The session created a moment earlier is revoked rather than left to expire. Better Auth
+     * has already written the row and set the cookie by the time this runs; without the
+     * delete, a disabled employee would hold a week-long session token that `SessionGuard`
+     * refuses but that still exists in the table.
+     */
+    hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        const nouvelleSession = ctx.context.newSession;
+        if (!nouvelleSession) return;
+
+        const utilisateur = nouvelleSession.user as typeof nouvelleSession.user & {
+          disabledAt?: Date | string | null;
+        };
+        if (!utilisateur.disabledAt) return;
+
+        await prisma.session.deleteMany({ where: { userId: utilisateur.id } });
+
+        throw new APIError('FORBIDDEN', {
+          // Read by the sign-in form, so it is in French like the rest of the interface.
+          // It says the account is closed and who to ask, rather than "forbidden", which
+          // would leave the person wondering whether they mistyped.
+          message:
+            'Ce compte a été désactivé. Contactez un administrateur de Thé Tip Top pour le réactiver.',
+          code: 'ACCOUNT_DISABLED',
+        });
+      }),
     },
 
     databaseHooks: {

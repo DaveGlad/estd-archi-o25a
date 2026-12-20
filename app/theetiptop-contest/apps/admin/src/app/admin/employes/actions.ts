@@ -1,45 +1,79 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import type { CreateEmployeeInput, CreateEmployeeResult } from '@theetiptop-contest/shared';
-import { createEmployee } from '@theetiptop-contest/api-client/server';
+import type {
+  CreateEmployeeInput,
+  CreateEmployeeResult,
+  ResetEmployeePasswordResult,
+  UpdateEmployeeInput,
+} from '@theetiptop-contest/shared';
+import {
+  createEmployee,
+  disableEmployee,
+  enableEmployee,
+  resetEmployeePassword,
+  updateEmployee,
+} from '@theetiptop-contest/api-client/server';
 
-type Reponse =
-  | { ok: true; resultat: CreateEmployeeResult }
-  | { ok: false; message: string };
+type Reponse<T> = { ok: true; resultat: T } | { ok: false; message: string };
 
 /**
- * Crée un employé depuis le formulaire du back-office.
+ * Les actions du cycle de vie d'un employé.
  *
- * WHY A SERVER ACTION RATHER THAN A FETCH FROM THE BROWSER.
+ * WHY SERVER ACTIONS RATHER THAN FETCHES FROM THE BROWSER.
  *
- * The session cookie is `httpOnly`, so `createEmployee` only works where the server can
- * read it. Calling the API from the client would mean either loosening the cookie or
- * proxying the call -- and the second is what a server action already is, with the
- * credential never leaving the server.
+ * The session cookie is `httpOnly`, so these calls only work where the server can read it.
+ * Calling the API from the client would mean either loosening the cookie or proxying --
+ * and a server action is already the proxy, with the credential never leaving the server.
  *
- * It also keeps the generated password off every network path a browser extension can
- * see: it travels API → Next.js server → rendered HTML, and never through a fetch the
- * page itself made.
+ * It also keeps the generated passwords off every network path a browser extension can
+ * see: they travel API -> Next.js server -> rendered HTML, never through a fetch the page
+ * itself made.
  *
- * WHY THE ERROR IS RETURNED RATHER THAN THROWN.
+ * WHY ERRORS ARE RETURNED AND NOT THROWN.
  *
- * A thrown error in a server action reaches the client as an opaque digest, which the form
- * cannot turn into "this address is already taken". The two refusals the API names --
- * EMAIL_TAKEN and STORE_NOT_FOUND -- are things the administrator can act on, so they come
- * back as text.
+ * A thrown error in a server action reaches the client as an opaque digest, which a form
+ * cannot turn into "this address is already taken". The refusals the API names --
+ * EMAIL_TAKEN, STORE_NOT_FOUND, NOT_AN_EMPLOYEE, CANNOT_DISABLE_SELF -- are all things an
+ * administrator can act on, so they come back as text.
  */
-export async function creerEmploye(input: CreateEmployeeInput): Promise<Reponse> {
+async function essayer<T>(action: () => Promise<T>, parDefaut: string): Promise<Reponse<T>> {
   try {
-    const resultat = await createEmployee(input);
-    // La liste affichée au-dessus du formulaire doit montrer le nouvel arrivant.
+    const resultat = await action();
     revalidatePath('/admin/employes');
     return { ok: true, resultat };
   } catch (error) {
-    const message =
-      error instanceof Error && error.message
-        ? error.message
-        : 'La création a échoué. Réessayez.';
+    const message = error instanceof Error && error.message ? error.message : parDefaut;
     return { ok: false, message };
   }
+}
+
+export async function creerEmploye(
+  input: CreateEmployeeInput
+): Promise<Reponse<CreateEmployeeResult>> {
+  return essayer(() => createEmployee(input), 'La création a échoué. Réessayez.');
+}
+
+export async function modifierEmploye(
+  id: string,
+  input: UpdateEmployeeInput
+): Promise<Reponse<unknown>> {
+  return essayer(() => updateEmployee(id, input), 'La modification a échoué. Réessayez.');
+}
+
+export async function desactiverEmploye(id: string): Promise<Reponse<unknown>> {
+  return essayer(() => disableEmployee(id), 'La désactivation a échoué. Réessayez.');
+}
+
+export async function reactiverEmploye(id: string): Promise<Reponse<unknown>> {
+  return essayer(() => enableEmployee(id), 'La réactivation a échoué. Réessayez.');
+}
+
+export async function reinitialiserMotDePasse(
+  id: string
+): Promise<Reponse<ResetEmployeePasswordResult>> {
+  return essayer(
+    () => resetEmployeePassword(id),
+    'La réinitialisation a échoué. Réessayez.'
+  );
 }

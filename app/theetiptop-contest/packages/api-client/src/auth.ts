@@ -139,6 +139,24 @@ export async function signInWithPassword(
   const result = await signIn.email({ email, password });
 
   if (result.error) {
+    /**
+     * Un compte désactivé est le seul échec qui se nomme, et ce n'est pas une exception
+     * faite à contrecœur.
+     *
+     * The generic message below exists so the form cannot be used to find out which
+     * addresses have accounts. This code does not reopen that: the API only emits it from
+     * an `after` hook on `/sign-in/email`, which runs once the password has already been
+     * verified. Reaching it means the caller knows the credentials, so they are being told
+     * something about their own account.
+     *
+     * Without this branch the refusal reads as "wrong password" to the one person who
+     * typed the right one, and they retry until somebody explains. The message is the
+     * API's, not one written here, so the two cannot drift apart.
+     */
+    if (result.error.code === 'ACCOUNT_DISABLED' && result.error.message) {
+      return { ok: false, message: result.error.message };
+    }
+
     return {
       ok: false,
       // Deliberately not distinguishing "unknown email" from "wrong password": telling an
