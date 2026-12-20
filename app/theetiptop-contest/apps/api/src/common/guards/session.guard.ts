@@ -43,7 +43,29 @@ export class SessionGuard implements CanActivate {
     const user = session.user as typeof session.user & {
       role?: string | null;
       storeId?: string | null;
+      disabledAt?: Date | string | null;
     };
+
+    /**
+     * Un compte désactivé n'entre pas, même avec un mot de passe valide.
+     *
+     * WHY THE CHECK IS HERE AND NOT ONLY AT SIGN-IN.
+     *
+     * Disabling an employee deletes their sessions, which ends the access they have right
+     * now. It does not stop them signing in again: Better Auth checks the password, and
+     * knows nothing about this column. Without this guard, a banned employee is one sign-in
+     * away from being back.
+     *
+     * Putting it on every authenticated request rather than on the sign-in route alone also
+     * covers the window the other way round: a session opened a second before the
+     * disabling, on a replica that had not caught up, stops working on its next call
+     * instead of lasting a week.
+     *
+     * 401 and not 403: the session is no longer valid, so the correct answer is to sign in
+     * again -- which will fail too, with a message the sign-in page can explain. A 403
+     * would say "you are someone, but not allowed", and that is a different situation.
+     */
+    if (user.disabledAt) throw new UnauthorizedException();
 
     request.authUser = {
       id: user.id,

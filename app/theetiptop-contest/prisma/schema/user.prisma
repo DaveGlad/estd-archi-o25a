@@ -43,6 +43,23 @@ model User {
   storeId String?
   store   Store?  @relation(fields: [storeId], references: [id])
 
+  /// Désactivation d'un compte employé. `null` tant qu'il est en service.
+  ///
+  /// UNE COLONNE, ET NON UN CHANGEMENT DE RÔLE NI UNE SUPPRESSION.
+  ///
+  /// Chaque `PrizeRedemption` porte `issuedById` vers l'employé qui a remis le lot, et
+  /// l'`AuditLog` en fait autant. Supprimer la ligne effacerait la tracabilité de chaque
+  /// remise qu'il a effectuée, et un litige client six mois plus tard deviendrait
+  /// impossible à instruire.
+  ///
+  /// Repasser son rôle à `CUSTOMER` serait pire encore : l'information qu'il a été employé
+  /// disparaîtrait, et ses remises pointeraient sur un client.
+  ///
+  /// Distinct d'`anonymizedAt` juste au-dessus, qui est le droit à l'effacement exercé par
+  /// un client sur ses propres données. Celui-ci est une décision de l'employeur, et elle
+  /// se défait.
+  disabledAt DateTime?
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?

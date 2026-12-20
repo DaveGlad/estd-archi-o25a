@@ -34,7 +34,9 @@ import type {
   CreateEmployeeInput,
   CreateEmployeeResult,
   EmployeeDto,
+  ResetEmployeePasswordResult,
   StatsDto,
+  UpdateEmployeeInput,
   StoreDto,
   SubmitCodeResult,
   UpdateConsentInput,
@@ -228,6 +230,31 @@ export function listEmployees(): Promise<EmployeeDto[]> {
  */
 export function createEmployee(input: CreateEmployeeInput): Promise<CreateEmployeeResult> {
   return authed<CreateEmployeeResult>('/admin/employees', { method: 'POST', body: input });
+}
+
+export function updateEmployee(id: string, input: UpdateEmployeeInput): Promise<EmployeeDto> {
+  return authed<EmployeeDto>(`/admin/employees/${id}`, { method: 'PATCH', body: input });
+}
+
+/**
+ * Désactive un employé. Ses sessions tombent dans la même transaction, côté API.
+ *
+ * Le compte n'est jamais supprimé : chaque remise de lot porte l'identifiant de l'employé
+ * qui l'a effectuée.
+ */
+export function disableEmployee(id: string): Promise<EmployeeDto> {
+  return authed<EmployeeDto>(`/admin/employees/${id}/disable`, { method: 'POST' });
+}
+
+export function enableEmployee(id: string): Promise<EmployeeDto> {
+  return authed<EmployeeDto>(`/admin/employees/${id}/enable`, { method: 'POST' });
+}
+
+/** Le mot de passe revient une seule fois, comme à la création. */
+export function resetEmployeePassword(id: string): Promise<ResetEmployeePasswordResult> {
+  return authed<ResetEmployeePasswordResult>(`/admin/employees/${id}/reset-password`, {
+    method: 'POST',
+  });
 }
 
 export function getMailingRows(): Promise<MailingExportRow[]> {

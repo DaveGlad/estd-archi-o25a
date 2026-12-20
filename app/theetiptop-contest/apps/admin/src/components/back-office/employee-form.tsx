@@ -84,11 +84,9 @@ export function EmployeeForm({ stores }: { stores: StoreDto[] }) {
             </Select>
           </Field>
 
-          {erreur ? (
-            <div role="status">
-              <Alert tone="warning">{erreur}</Alert>
-            </div>
-          ) : null}
+          {/* Pas de `role` ajoute autour : `Alert` porte deja le sien, et deux regions
+              live imbriquees font annoncer le message deux fois. */}
+          {erreur ? <Alert tone="error">{erreur}</Alert> : null}
 
           <Alert tone="info">
             Le mot de passe est généré par le serveur et s’affichera <strong>une seule

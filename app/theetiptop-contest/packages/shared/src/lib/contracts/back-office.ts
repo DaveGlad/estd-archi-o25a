@@ -164,6 +164,34 @@ export interface EmployeeDto {
   storeId: string | null;
   storeName: string | null;
   createdAt: string;
+  /**
+   * Date de désactivation, `null` tant que le compte est en service.
+   *
+   * Un employé désactivé ne peut plus se connecter, et ses sessions en cours ont été
+   * coupées. Il reste dans la liste, et dans chaque `PrizeRedemption` qu'il a émise :
+   * c'est tout l'intérêt de désactiver plutôt que de supprimer.
+   */
+  disabledAt: string | null;
+}
+
+/** Ce qu'un administrateur peut changer sur un employé déjà créé. */
+export interface UpdateEmployeeInput {
+  firstName?: string;
+  lastName?: string;
+  /** L'identifiant de connexion. Le changer change ce qu'il saisit pour entrer. */
+  email?: string;
+  /** Une mutation entre boutiques. */
+  storeId?: string;
+}
+
+/**
+ * Un mot de passe réinitialisé, à lire une seule fois.
+ *
+ * Même contrainte qu'à la création : aucun fournisseur de courriel n'existe dans la pile,
+ * donc rien ne peut l'envoyer à l'intéressé. L'administrateur le lit et le transmet.
+ */
+export interface ResetEmployeePasswordResult {
+  motDePasseInitial: string;
 }
 
 /** Ce que l'administrateur saisit pour créer un employé. */
@@ -198,4 +226,8 @@ export interface CreateEmployeeResult {
 }
 
 /** Les refus que le back-office doit savoir expliquer. */
-export type CreateEmployeeRefusal = 'EMAIL_TAKEN' | 'STORE_NOT_FOUND';
+export type CreateEmployeeRefusal =
+  | 'EMAIL_TAKEN'
+  | 'STORE_NOT_FOUND'
+  | 'NOT_AN_EMPLOYEE'
+  | 'CANNOT_DISABLE_SELF';
