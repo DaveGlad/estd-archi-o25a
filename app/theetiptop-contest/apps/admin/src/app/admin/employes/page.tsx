@@ -68,7 +68,9 @@ export default async function EmployesPage() {
                         {employee.firstName} {employee.lastName}
                       </Td>
                       <Td>{employee.email}</Td>
-                      <Td>{employee.storeName ?? '—'}</Td>
+                      {/* « Aucune » plutot qu'un cadratin : un mot se lit a voix haute
+                          par un lecteur d'ecran, un tiret long ne se lit pas. */}
+                      <Td>{employee.storeName ?? 'Aucune'}</Td>
                     </tr>
                   ))}
                 </tbody>
