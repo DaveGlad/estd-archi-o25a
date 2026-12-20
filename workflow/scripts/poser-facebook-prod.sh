@@ -12,13 +12,32 @@
 # screen, and the value is handed to `sudo tee` through a pipe rather than put on a command
 # line, where `ps` would show it to every account on the machine for as long as it runs.
 #
-# WHY THE API IS RESTARTED AND NOT REBUILT.
+# WHY THE CONTAINER IS RECREATED, AND WHY `docker restart` IS NOT ENOUGH.
 #
-# FACEBOOK_CLIENT_ID and FACEBOOK_CLIENT_SECRET are read by the API at startup, in
-# apps/api/src/config/env.ts, and they decide whether `config.auth.facebook` is an object or
-# null. Nothing about them reaches the browser bundle, unlike the NEXT_PUBLIC_* values which
-# are frozen at build time. A container restart is therefore enough, and rebuilding an image
-# would ship an artefact nobody tested.
+# The first version of this script restarted the container, and that was wrong. A restart
+# stops and starts the SAME container, which keeps the environment Compose resolved when it
+# was created: `--env-file` is read once, at creation, and frozen into the container config.
+# Editing the file afterwards changes nothing.
+#
+# Measured on this very machine on 18 December: .env.prod held 16 and 32 characters while
+# `docker inspect` still reported both as empty, and the API went on answering
+# PROVIDER_NOT_FOUND. Only `up --force-recreate` picked them up.
+#
+# THREE VARIABLES ARE PASSED, AND LEAVING ANY OUT BREAKS PRODUCTION.
+#
+# .env.prod carries IMAGE_TAG=v1 and REGISTRY=registry.local, neither of which is what runs.
+# Compose gives shell variables precedence over the env file, which is how deploy.sh gets
+# the right ones in; a hand-run `compose up` without them resolves a DIFFERENT image and
+# would roll production back. They are read from the running container rather than typed, so
+# the recreated container is the one that was already there.
+#
+# Rebuilding the IMAGE would be wrong for another reason: these two values are read at
+# startup by apps/api/src/config/env.ts and never reach the browser bundle, unlike the
+# NEXT_PUBLIC_* ones frozen at build time. A rebuild would ship an untested artefact to
+# change a variable the running image already knows how to read.
+#
+# `--no-deps` keeps the blast radius to the API: postgres, redis and the two front ends are
+# left alone, so the interruption is the few seconds the API takes to come back.
 set -euo pipefail
 
 HOTE="${HOTE_PROD:-deploy@147.79.115.185}"
@@ -59,8 +78,19 @@ ssh -i "$CLE" "$HOTE" "sudo -n awk -F= '
   /^FACEBOOK_CLIENT_SECRET=/ { printf \"  SECRET : %d caractères\n\", length(\$2) }' $FICHIER"
 
 echo
-echo "Redémarrage de l'API de production..."
-ssh -i "$CLE" "$HOTE" 'docker restart theetiptop-prod-api-1 >/dev/null && echo "  redémarrée"'
+echo "Recréation du conteneur API (un restart ne relirait pas le fichier)..."
+ssh -i "$CLE" "$HOTE" "
+  set -e
+  # Reprises du conteneur en service, jamais saisies : c'est ce qui garantit qu'on recree
+  # exactement ce qui tournait, et non ce que .env.prod croit.
+  TAG=\$(docker inspect theetiptop-prod-api-1 --format '{{.Config.Image}}' | sed 's|.*:||')
+  REG=\$(docker inspect theetiptop-prod-api-1 --format '{{.Config.Image}}' | sed 's|/theetiptop/.*||')
+  echo \"  image en service : \${REG}/theetiptop/api:\${TAG}\"
+  cd ${COMPOSE_DIR_PROD:-/opt/theetiptop/src/05-workflow/docker}
+  sudo -n env REGISTRY=\"\$REG\" IMAGE_TAG=\"\$TAG\" FRONT_IMAGE_TAG=\"\${TAG}-prod\" \
+    docker compose -f compose.prod.yml --env-file $FICHIER -p theetiptop-prod \
+    up -d --no-deps --force-recreate api
+" 2>&1 | tail -4
 
 echo
 echo "Contrôle : ce que l'API répond pour Facebook"

@@ -31,6 +31,9 @@ import type {
   PrizeDto,
   RedeemPrizeInput,
   RegisterInput,
+  CreateEmployeeInput,
+  CreateEmployeeResult,
+  EmployeeDto,
   StatsDto,
   StoreDto,
   SubmitCodeResult,
@@ -209,6 +212,22 @@ export function listParticipations(
 
 export function getStats(): Promise<StatsDto> {
   return authed<StatsDto>('/admin/stats');
+}
+
+export function listEmployees(): Promise<EmployeeDto[]> {
+  return authed<EmployeeDto[]>('/admin/employees');
+}
+
+/**
+ * Crée un employé. La réponse porte son mot de passe initial, une seule fois.
+ *
+ * Il n'est pas mis en cache et ne doit jamais l'être : `authed` ne cache rien, mais la
+ * remarque vaut pour quiconque ajouterait un `revalidate` ici par réflexe. Une réponse
+ * contenant un mot de passe qui dort dans le cache de Next.js est une fuite qui survit au
+ * rechargement de la page.
+ */
+export function createEmployee(input: CreateEmployeeInput): Promise<CreateEmployeeResult> {
+  return authed<CreateEmployeeResult>('/admin/employees', { method: 'POST', body: input });
 }
 
 export function getMailingRows(): Promise<MailingExportRow[]> {

@@ -196,7 +196,7 @@ du back-office sont compilés dans les images :
 | Dépôt | `app/theetiptop-contest/Jenkinsfile` | `PROD_SINGLE_HOST` vidé |
 
 `scripts/basculer-domaines.sh` fait la première, et refuse de commencer si l'un des onze
-noms ne résout pas vers cette machine — un certificat demandé sur un nom qui ne résout pas
+noms ne résout pas vers cette machine, un certificat demandé sur un nom qui ne résout pas
 échoue, et les échecs comptent dans le quota Let's Encrypt, cinq par heure et par domaine.
 
 ```bash

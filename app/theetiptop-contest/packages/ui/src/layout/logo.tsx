@@ -14,9 +14,9 @@ import { cn } from '../lib/utils';
  * designer is a vector original; until then these are the uses the site actually has, each
  * exported at twice its display height.
  *
- * The exports are produced by `04-design/build-logo.py`, which keys out the backgrounds —
+ * The exports are produced by `04-design/build-logo.py`, which keys out the backgrounds --
  * neither source file has an alpha channel, and dropped in raw each shows a rectangle
- * around the mark — and separates the symbol from the wordmark at the empty band it
+ * around the mark -- and separates the symbol from the wordmark at the empty band it
  * measures between them.
  *
  * The WORDMARK stays live text, in `Logo` below. The delivered one is a raster too, and
