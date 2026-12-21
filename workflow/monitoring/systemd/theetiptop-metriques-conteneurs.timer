@@ -1,0 +1,17 @@
+[Unit]
+Description=Déclenche la relève des métriques par conteneur
+
+[Timer]
+# Toutes les 30 secondes, soit deux fois le pas de collecte de Prometheus (15 s). Plus
+# rapproché ne donnerait rien de plus : node_exporter relit le fichier au moment où il est
+# interrogé, pas au moment où il est écrit. Plus espacé ferait apparaître des créneaux où
+# la valeur ne bouge pas, qu'on lirait comme un conteneur figé.
+OnBootSec=1min
+OnUnitActiveSec=30s
+# Pas de `Persistent=true`, contrairement aux sauvegardes : rattraper une relève manquée
+# n'a aucun sens, elle écrirait l'état d'il y a une heure comme s'il était celui de
+# maintenant. Une valeur absente est honnête, une valeur périmée ne l'est pas.
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

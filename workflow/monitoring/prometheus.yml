@@ -36,9 +36,24 @@ scrape_configs:
   - job_name: cadvisor
     static_configs:
       - targets: ['cadvisor:8080']
-    # Per-container CPU and memory. This is what tells you whether the API is slow because
-    # of the database or because its container is being throttled, which are two very
-    # different nights.
+    # Les cgroups de l'hote, et PAS les conteneurs nommes, malgre ce qui etait ecrit ici.
+    #
+    # This comment used to promise per-container CPU and memory, "what tells you whether the
+    # API is slow because of the database or because its container is being throttled".
+    # cAdvisor delivers none of it on this host. Measured: 731 cgroup ids exposed, 0 of them
+    # carrying a `name` label, so every Docker container is an opaque id.
+    #
+    # The cause is in its log, once per container per housekeeping round: it opens
+    # /var/lib/docker/image/overlayfs/layerdb/mounts/<id>/mount-id, which does not exist.
+    # Docker here uses the containerd-backed `overlayfs` driver, whose image directory holds
+    # only identity-cache.db; there is no layerdb to read. Failing to identify the
+    # read-write layer makes cAdvisor discard the container handler, name included.
+    # --docker_only and --disable_metrics=disk,diskIO were tried on a throwaway instance and
+    # change nothing: the lookup happens when the handler is created.
+    #
+    # The job stays because the systemd slices it does expose are worth having. The gap it
+    # leaves is filled by monitoring/conteneurs-textfile.sh, which reads `docker stats` into
+    # the node_exporter textfile collector, under `conteneur_*`.
 
   # --- the workflow's own services -------------------------------------------
   - job_name: jenkins
