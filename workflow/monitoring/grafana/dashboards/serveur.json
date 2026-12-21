@@ -1,0 +1,423 @@
+{
+  "title": "Serveur et conteneurs",
+  "uid": "theetiptop-serveur",
+  "tags": ["theetiptop", "infrastructure"],
+  "timezone": "Europe/Paris",
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "description": "La machine, et ce qui tourne dessus. C'est le tableau de bord qu'on ouvre quand le jeu-concours est lent sans que l'application ne signale d'erreur : un VPS à 2 cœurs et 7,8 Gio porte le workflow, le registre, et les trois environnements à la fois, donc la question « qui mange la machine » se pose vraiment. Les panneaux par conteneur viennent de conteneurs-textfile.sh, pas de cAdvisor, qui n'arrive pas à nommer les conteneurs sur cet hôte.",
+  "panels": [
+    {
+      "type": "row",
+      "title": "La machine",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "type": "stat",
+      "title": "Processeur",
+      "description": "Tout sauf le temps d'inactivité, sur les deux cœurs. Au-delà de 85 % soutenu, le build Jenkins et le site se disputent la même machine, et c'est le site qui le montre en premier.",
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 1 },
+      "targets": [
+        {
+          "expr": "100 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100",
+          "legendFormat": "occupé"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 70 },
+              { "color": "red", "value": 85 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Mémoire",
+      "description": "Rapportée à MemAvailable et non à MemFree : le cache de pages compte comme disponible, puisque le noyau le rend dès qu'on lui demande. MemFree ferait paraître la machine pleine en permanence.",
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 1 },
+      "targets": [
+        {
+          "expr": "(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100",
+          "legendFormat": "utilisée"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 80 },
+              { "color": "red", "value": 92 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Disque libre",
+      "description": "Sur la racine, qui porte les images Docker, les volumes et les sauvegardes. Le 14 décembre, ce chiffre est passé à zéro et a emporté la production.",
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 1 },
+      "targets": [
+        {
+          "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}",
+          "legendFormat": "libre"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 10000000000 },
+              { "color": "green", "value": 25000000000 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Jours avant saturation",
+      "description": "Extrapolation de la pente des six dernières heures, et non un pourcentage. Un disque stable à 80 % depuis six mois ne mérite pas d'alerte ; celui qui passe de 40 % à 100 % en une nuit parce qu'un build s'emballe en mérite une. Rouge à 4 jours, exactement le seuil de l'alerte DiskFillingUp.",
+      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 1 },
+      "targets": [
+        {
+          "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"} / clamp_min(-deriv(node_filesystem_avail_bytes{mountpoint=\"/\"}[6h]), 1) / 86400",
+          "legendFormat": "jours"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "d",
+          "decimals": 0,
+          "max": 365,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 4 },
+              { "color": "green", "value": 15 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Charge par cœur",
+      "description": "La charge moyenne sur une minute divisée par le nombre de cœurs. Au-dessus de 1, des processus attendent leur tour : c'est la mesure qui distingue « le processeur travaille » de « la machine est en retard ».",
+      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 1 },
+      "targets": [
+        {
+          "expr": "node_load1 / scalar(count(count by (cpu) (node_cpu_seconds_total)))",
+          "legendFormat": "charge"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 2 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "En marche depuis",
+      "description": "Un redémarrage que personne n'a demandé est une information en soi : ce chiffre qui repart de zéro explique souvent les trous dans les courbes voisines.",
+      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 1 },
+      "targets": [
+        { "expr": "time() - node_boot_time_seconds", "legendFormat": "démarré il y a" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "blue", "value": null }]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Processeur par mode",
+      "description": "Empilé, parce que la somme est ce qui compte et que la répartition dit laquelle des trois causes habituelles travaille. `iowait` haut avec `user` bas veut dire que la machine attend le disque, pas qu'elle calcule : c'est l'inverse d'un problème de CPU.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        {
+          "expr": "sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))",
+          "legendFormat": "{{mode}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "fillOpacity": 35, "stacking": { "mode": "normal" }, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Mémoire",
+      "description": "Le cache est tracé à part : il occupe la mémoire mais ne la retient pas, et le confondre avec de la mémoire consommée fait croire à une fuite là où il n'y en a pas.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "targets": [
+        {
+          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+          "legendFormat": "utilisée"
+        },
+        { "expr": "node_memory_Cached_bytes", "legendFormat": "cache" },
+        { "expr": "node_memory_MemTotal_bytes", "legendFormat": "totale" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": { "fillOpacity": 10, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Espace libre par point de montage",
+      "description": "Les systèmes de fichiers temporaires et les couches de conteneurs sont exclus : ils sont nombreux, ils bougent tout le temps, et aucun ne se remplit de façon durable.",
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 14 },
+      "targets": [
+        {
+          "expr": "node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs\"}",
+          "legendFormat": "{{mountpoint}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "custom": { "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Réseau",
+      "description": "En bits par seconde, l'unité dans laquelle un hébergeur facture et limite. La boucle locale est exclue : elle compte le trafic entre conteneurs, qui ne traverse aucun câble.",
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 14 },
+      "targets": [
+        {
+          "expr": "rate(node_network_receive_bytes_total{device!=\"lo\"}[5m]) * 8",
+          "legendFormat": "entrant {{device}}"
+        },
+        {
+          "expr": "rate(node_network_transmit_bytes_total{device!=\"lo\"}[5m]) * 8",
+          "legendFormat": "sortant {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "bps", "custom": { "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disque",
+      "description": "Le débit dit combien on lit et écrit ; le temps d'occupation dit si le disque sature. Les deux ensemble, parce qu'un disque à 100 % d'occupation pour un petit débit signale un accès désordonné, pas un gros transfert.",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 14 },
+      "targets": [
+        { "expr": "rate(node_disk_read_bytes_total[5m])", "legendFormat": "lecture {{device}}" },
+        {
+          "expr": "rate(node_disk_written_bytes_total[5m])",
+          "legendFormat": "écriture {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "Bps", "custom": { "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Les conteneurs",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 21 }
+    },
+    {
+      "type": "stat",
+      "title": "Conteneurs à l'arrêt",
+      "description": "Comptés sur l'ensemble des conteneurs connus, y compris ceux qui ne tournent plus. Un conteneur mort disparaît de `docker stats` : s'il n'était pas relevé séparément, il s'effacerait du tableau de bord au lieu de s'y afficher.",
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 22 },
+      "targets": [
+        { "expr": "count(conteneur_en_service == 0) or vector(0)", "legendFormat": "arrêtés" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Redémarrages, 24 h",
+      "description": "Un conteneur qui redémarre en boucle revient « sain » entre deux chutes, donc l'état instantané ne le montre jamais. Ce compteur, lui, le montre.",
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 22 },
+      "targets": [
+        {
+          "expr": "sum(increase(conteneur_redemarrages[24h])) or vector(0)",
+          "legendFormat": "redémarrages"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Processeur par conteneur",
+      "description": "Les dix plus gourmands. C'est le panneau qui répond à « le site est lent, est-ce nous ou est-ce un build » : un pic Jenkins visible ici au moment du ralentissement règle la question en une seconde.",
+      "gridPos": { "h": 9, "w": 16, "x": 8, "y": 22 },
+      "targets": [
+        { "expr": "topk(10, conteneur_cpu_pourcent)", "legendFormat": "{{nom}}" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": { "fillOpacity": 10, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Mémoire par conteneur",
+      "description": "Les dix plus gros. Sur 7,8 Gio partagés, un conteneur qui dérive se voit ici bien avant que le noyau ne commence à tuer des processus.",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 31 },
+      "targets": [
+        { "expr": "topk(10, conteneur_memoire_octets)", "legendFormat": "{{nom}}" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": { "fillOpacity": 10, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "table",
+      "title": "État de chaque conteneur",
+      "description": "La liste complète, triée par mémoire. Les quatre colonnes sont celles qu'on lit pendant un incident : tourne-t-il, depuis quand, combien de fois est-il tombé, et que consomme-t-il.",
+      "gridPos": { "h": 11, "w": 12, "x": 12, "y": 31 },
+      "targets": [
+        { "expr": "conteneur_en_service", "format": "table", "instant": true, "refId": "A" },
+        { "expr": "conteneur_redemarrages", "format": "table", "instant": true, "refId": "B" },
+        { "expr": "conteneur_memoire_octets", "format": "table", "instant": true, "refId": "C" },
+        { "expr": "conteneur_cpu_pourcent", "format": "table", "instant": true, "refId": "D" }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "nom", "mode": "outer" } },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true,
+              "__name__": true,
+              "__name__ 1": true,
+              "__name__ 2": true,
+              "__name__ 3": true,
+              "__name__ 4": true,
+              "instance": true,
+              "instance 1": true,
+              "instance 2": true,
+              "instance 3": true,
+              "instance 4": true,
+              "job": true,
+              "job 1": true,
+              "job 2": true,
+              "job 3": true,
+              "job 4": true
+            },
+            "renameByName": {
+              "nom": "Conteneur",
+              "Value #A": "En service",
+              "Value #B": "Redémarrages",
+              "Value #C": "Mémoire",
+              "Value #D": "Processeur %"
+            }
+          }
+        },
+        { "id": "sortBy", "options": { "fields": {}, "sort": [{ "field": "Mémoire", "desc": true }] } }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Mémoire" },
+            "properties": [{ "id": "unit", "value": "bytes" }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Processeur %" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "decimals", "value": 2 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "En service" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "text": "arrêté", "color": "red", "index": 0 },
+                      "1": { "text": "oui", "color": "green", "index": 1 }
+                    }
+                  }
+                ]
+              },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
