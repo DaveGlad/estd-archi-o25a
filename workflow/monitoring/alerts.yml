@@ -67,8 +67,23 @@ groups:
   # tell you the site is up; these tell you the game still works.
   - name: contest
     rules:
+      # LE STATUT EST FILTRÉ, SINON L'ALERTE SE DÉCLENCHE SUR LES CODES DÉJÀ JOUÉS.
+      #
+      # `theetiptop_codes_available` carries a `status` label and exposes one series per
+      # value: AVAILABLE, USED, and the others. Without the filter the expression matches
+      # all of them, and USED is low precisely when the contest is going well. Measured on
+      # 21 December: AVAILABLE at 497 957, USED at 2 043, and the alert firing on the second
+      # one while the pool it is meant to watch was 98 % full.
+      #
+      # The cost is not the false alarm itself. This file says it two groups above, about a
+      # different bug: an alert that never stops is an alert nobody reads, and that is how
+      # the disk filling up went unseen until it took production down on 14 December. A
+      # permanently firing CodePoolRunningLow sitting next to a real BackupStale trains
+      # exactly that reflex.
+      #
+      # The dashboard panel had the filter from the start; only the rule was missing it.
       - alert: CodePoolRunningLow
-        expr: theetiptop_codes_available{environment="prod"} < 10000
+        expr: theetiptop_codes_available{environment="prod",status="AVAILABLE"} < 10000
         for: 10m
         labels: { severity: warning }
         annotations:
