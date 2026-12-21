@@ -1,0 +1,23 @@
+# Métriques par conteneur, pour le collecteur textfile de node_exporter.
+#
+# Comble le trou décrit en tête de conteneurs-textfile.sh : cAdvisor expose les cgroups de
+# cet hôte mais abandonne chaque conteneur Docker avant de le nommer, parce que le pilote
+# de stockage `overlayfs` adossé à containerd n'a pas le `layerdb` qu'il va chercher.
+
+[Unit]
+Description=Relève les métriques par conteneur pour Prometheus
+# `docker stats` et `docker inspect` parlent tous les deux au démon.
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/theetiptop/monitoring/conteneurs-textfile.sh
+# Une relève qui dépasse la minute est en train de s'empiler sur la suivante. Mieux vaut
+# une valeur manquante, que node_exporter signale, qu'une file de processus qui grossit.
+TimeoutStartSec=50s
+# La relève n'est jamais prioritaire sur le site, qui est ouvert au public à toute heure.
+Nice=19
+IOSchedulingClass=idle
+# `docker stats` exige l'accès au socket du démon.
+User=root

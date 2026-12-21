@@ -32,10 +32,25 @@ groups:
             Le site public est servi par rendu serveur : sans API, aucune page ne s'affiche,
             y compris celles que les moteurs de recherche indexent.
 
+      # LES SERVICES SONT NOMMÉS, PAS FILTRÉS SUR « prod ».
+      #
+      # This read `service=~".*prod.*"` and matched nothing at all. Traefik names a service
+      # after its label, and production's are declared in compose.prod.yml as
+      # `theetiptop-api`, `theetiptop-web` and `theetiptop-admin`: not one contains "prod".
+      # So the only critical alert on the customer-facing error rate could never fire, for
+      # the same reason the scrape targets above could never succeed.
+      #
+      # The second half is worse than the miss. Preprod and dev declare `ttt-preprod-*` and
+      # `ttt-dev-*` in their own router files, and `.*prod.*` DOES match `ttt-preprod-api`.
+      # The day preprod is routed, an alert titled "en production" would fire on preprod
+      # traffic, and the first reflex would be to look at the wrong environment.
+      #
+      # Listed explicitly rather than widened: a name that changes should break this
+      # visibly, not silently drop an environment back out of the alert.
       - alert: HighErrorRate
         expr: |
-          sum(rate(traefik_service_requests_total{code=~"5..",service=~".*prod.*"}[5m]))
-            / sum(rate(traefik_service_requests_total{service=~".*prod.*"}[5m])) > 0.05
+          sum(rate(traefik_service_requests_total{code=~"5..",service=~"theetiptop-(api|web|admin)@docker"}[5m]))
+            / sum(rate(traefik_service_requests_total{service=~"theetiptop-(api|web|admin)@docker"}[5m])) > 0.05
         for: 5m
         labels: { severity: critical }
         annotations:
@@ -52,8 +67,23 @@ groups:
   # tell you the site is up; these tell you the game still works.
   - name: contest
     rules:
+      # LE STATUT EST FILTRÉ, SINON L'ALERTE SE DÉCLENCHE SUR LES CODES DÉJÀ JOUÉS.
+      #
+      # `theetiptop_codes_available` carries a `status` label and exposes one series per
+      # value: AVAILABLE, USED, and the others. Without the filter the expression matches
+      # all of them, and USED is low precisely when the contest is going well. Measured on
+      # 21 December: AVAILABLE at 497 957, USED at 2 043, and the alert firing on the second
+      # one while the pool it is meant to watch was 98 % full.
+      #
+      # The cost is not the false alarm itself. This file says it two groups above, about a
+      # different bug: an alert that never stops is an alert nobody reads, and that is how
+      # the disk filling up went unseen until it took production down on 14 December. A
+      # permanently firing CodePoolRunningLow sitting next to a real BackupStale trains
+      # exactly that reflex.
+      #
+      # The dashboard panel had the filter from the start; only the rule was missing it.
       - alert: CodePoolRunningLow
-        expr: theetiptop_codes_available{environment="prod"} < 10000
+        expr: theetiptop_codes_available{environment="prod",status="AVAILABLE"} < 10000
         for: 10m
         labels: { severity: warning }
         annotations:

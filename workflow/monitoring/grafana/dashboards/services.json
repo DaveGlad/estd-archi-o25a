@@ -1,0 +1,373 @@
+{
+  "title": "Services, latence et disponibilité",
+  "uid": "theetiptop-services",
+  "tags": ["theetiptop", "production"],
+  "timezone": "Europe/Paris",
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "description": "Ce que le visiteur subit, mesuré à trois endroits : depuis l'extérieur par la sonde, au proxy, puis dans l'application. Les trois sont là ensemble parce que leur désaccord est le diagnostic. Site injoignable de l'extérieur mais proxy et API sains, c'est le DNS ou le certificat ; proxy qui voit des 502 que l'API ne voit pas, c'est le conteneur qui est tombé.",
+  "panels": [
+    {
+      "type": "row",
+      "title": "Vu de l'extérieur",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "type": "stat",
+      "title": "Disponibilité des trois adresses",
+      "description": "La sonde interroge le site, la page de participation et la santé de l'API depuis l'extérieur, donc à travers le DNS, le certificat et le proxy. C'est la seule mesure qui répond à la question du client : est-ce que le site s'ouvre.",
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 1 },
+      "targets": [{ "expr": "probe_success", "legendFormat": "{{instance}}" }],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "hors service", "color": "red", "index": 0 },
+                "1": { "text": "en ligne", "color": "green", "index": 1 }
+              }
+            }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "text", "value": null }] }
+        }
+      },
+      "options": { "colorMode": "background", "textMode": "value_and_name" }
+    },
+    {
+      "type": "stat",
+      "title": "Certificat le plus proche de l'expiration",
+      "description": "Let's Encrypt renouvelle à 30 jours ; l'alerte se déclenche à 14. Entre les deux il reste deux semaines pour comprendre pourquoi le renouvellement automatique n'a pas eu lieu, au lieu de l'apprendre un matin par un navigateur qui refuse le site.",
+      "gridPos": { "h": 5, "w": 5, "x": 8, "y": 1 },
+      "targets": [
+        {
+          "expr": "min((probe_ssl_earliest_cert_expiry - time()) / 86400)",
+          "legendFormat": "jours"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "d",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 14 },
+              { "color": "green", "value": 30 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Taux de 5xx en production",
+      "description": "Mesuré au proxy, donc les requêtes qui n'ont jamais atteint l'application sont comptées aussi. Un taux et non un compte : 50 erreurs sur 50 requêtes et 50 sur 50 000 ne sont pas le même incident. Rouge à 5 %, le seuil de l'alerte HighErrorRate. Le numérateur porte « ou zéro » : sans aucune 5xx, la série n'existe pas et le panneau afficherait « No data », qu'on lit comme une supervision en panne plutôt que comme l'absence d'erreurs.",
+      "gridPos": { "h": 5, "w": 5, "x": 13, "y": 1 },
+      "targets": [
+        {
+          "expr": "(sum(rate(traefik_service_requests_total{code=~\"5..\",service=~\"theetiptop-(api|web|admin)@docker\"}[5m])) or vector(0)) / clamp_min(sum(rate(traefik_service_requests_total{service=~\"theetiptop-(api|web|admin)@docker\"}[5m])), 0.001)",
+          "legendFormat": "5xx"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.01 },
+              { "color": "red", "value": 0.05 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Cibles de collecte en échec",
+      "description": "Une cible muette ne produit ni courbe ni alerte : elle produit du silence, qu'on lit comme « tout va bien ». Trois cibles définitivement injoignables sont exactement ce qui a laissé passer le disque plein du 14 décembre.",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 1 },
+      "targets": [{ "expr": "count(up == 0) or vector(0)", "legendFormat": "en échec" }],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Temps de réponse vu de l'extérieur",
+      "description": "Inclut la résolution DNS, la poignée de main TLS et le proxy. Comparé à la latence de l'API plus bas, l'écart entre les deux est le coût de tout ce qui n'est pas l'application.",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 6 },
+      "targets": [{ "expr": "probe_duration_seconds", "legendFormat": "{{instance}}" }],
+      "fieldConfig": {
+        "defaults": { "unit": "s", "custom": { "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Requêtes par service, au proxy",
+      "description": "Tout ce que Traefik route, le workflow comme les environnements. Un service qui disparaît de ce graphique n'est pas un service calme : c'est un service que le proxy ne voit plus.",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 6 },
+      "targets": [
+        {
+          "expr": "sum by (service) (rate(traefik_service_requests_total[5m]))",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": { "fillOpacity": 10, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "L'API du jeu-concours",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 }
+    },
+    {
+      "type": "timeseries",
+      "title": "Latence par route, 99e centile, production",
+      "description": "Le 99e et non la moyenne : une moyenne de 80 ms cache très bien un visiteur sur cent qui attend quatre secondes, et c'est celui-là qui abandonne sa participation. Par route, parce que « l'API est lente » ne se corrige pas, « /v1/participations est lente » si.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, route) (rate(http_request_duration_seconds_bucket{environment=\"prod\"}[5m])))",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "showPoints": "never" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Réponses par code, production",
+      "description": "Les 4xx comptent autant que les 5xx ici, et ne veulent pas dire la même chose : une montée de 401 est une session qui ne tient pas, une montée de 429 est le limiteur qui serre trop. Ni l'une ni l'autre n'apparaît dans un taux d'erreur serveur.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(http_request_duration_seconds_count{environment=\"prod\"}[5m]))",
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": { "fillOpacity": 25, "stacking": { "mode": "normal" }, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Retard de la boucle d'événements",
+      "description": "Node.js est mono-fil : quand cette courbe monte, l'API ne répond plus à personne, même aux requêtes qui n'ont rien à voir. C'est le symptôme d'un travail synchrone trop long, et il ne se voit ni dans le processeur ni dans la mémoire.",
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 22 },
+      "targets": [
+        {
+          "expr": "theetiptop_api_nodejs_eventloop_lag_p99_seconds",
+          "legendFormat": "{{environment}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "showPoints": "never" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.1 },
+              { "color": "red", "value": 0.5 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Mémoire du processus API",
+      "description": "Le tas et la mémoire résidente ensemble. Un tas qui monte en escalier sans jamais redescendre après un ramasse-miettes est une fuite ; une résidente qui monte sans le tas vient d'ailleurs, le plus souvent des tampons.",
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 22 },
+      "targets": [
+        {
+          "expr": "theetiptop_api_nodejs_heap_size_used_bytes{environment=\"prod\"}",
+          "legendFormat": "tas utilisé"
+        },
+        {
+          "expr": "theetiptop_api_process_resident_memory_bytes{environment=\"prod\"}",
+          "legendFormat": "résidente"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "custom": { "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Participations et codes joués",
+      "description": "Le lien entre la technique et le métier. Une latence qui monte pendant que cette courbe s'effondre dit que le ralentissement coûte des participations, ce qu'aucun indicateur d'infrastructure ne peut établir seul. Vide tant qu'aucun code n'a été joué en production : le compteur n'est créé qu'à la première participation, et c'est bien l'absence de jeu qui est affichée, pas l'absence de mesure.",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 22 },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(theetiptop_participations_total{environment=\"prod\"}[1h]))",
+          "legendFormat": "{{outcome}} / h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "fillOpacity": 15, "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Les données",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 29 }
+    },
+    {
+      "type": "stat",
+      "title": "Connexions PostgreSQL",
+      "description": "L'API ouvre jusqu'à 10 connexions par conteneur, PostgreSQL en accepte 100 au total. Trois environnements atteignent ce plafond sans bruit, et le symptôme est un délai d'attente qui ressemble à une requête lente. Rouge à 80 %, le seuil de l'alerte.",
+      "gridPos": { "h": 5, "w": 5, "x": 0, "y": 30 },
+      "targets": [
+        {
+          "expr": "sum(pg_stat_activity_count) / max(pg_settings_max_connections)",
+          "legendFormat": "utilisées"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.6 },
+              { "color": "red", "value": 0.8 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Redis",
+      "description": "Le limiteur de débit échoue OUVERT par conception : un client ne doit pas être bloqué parce que Redis a cligné. La conséquence est qu'une panne de Redis retire la protection contre la force brute sans que l'application ne s'en aperçoive, d'où la surveillance ici.",
+      "gridPos": { "h": 5, "w": 5, "x": 5, "y": 30 },
+      "targets": [{ "expr": "redis_up", "legendFormat": "Redis" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "hors service", "color": "red", "index": 0 },
+                "1": { "text": "en ligne", "color": "green", "index": 1 }
+              }
+            }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "text", "value": null }] }
+        }
+      },
+      "options": { "colorMode": "background" }
+    },
+    {
+      "type": "stat",
+      "title": "Dernière sauvegarde",
+      "description": "L'alerte se déclenche à 26 heures, soit une exécution quotidienne manquée plus deux heures de marge. Une sauvegarde qui cesse de tourner se découvre autrement le jour d'une restauration, c'est-à-dire trop tard.",
+      "gridPos": { "h": 5, "w": 6, "x": 10, "y": 30 },
+      "targets": [
+        {
+          "expr": "time() - max(backup_last_success_timestamp_seconds{kind=\"daily\"})",
+          "legendFormat": "il y a"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 90000 },
+              { "color": "red", "value": 93600 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Connexions par base",
+      "description": "Séparées par base, parce que le plafond est commun aux trois environnements : une fuite de connexions en développement consomme le quota de la production.",
+      "gridPos": { "h": 5, "w": 7, "x": 16, "y": 30 },
+      "targets": [
+        {
+          "expr": "sum by (datname) (pg_stat_database_numbackends)",
+          "legendFormat": "{{datname}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "fillOpacity": 20, "stacking": { "mode": "normal" }, "showPoints": "never" }
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Le workflow",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 35 }
+    },
+    {
+      "type": "timeseries",
+      "title": "File d'attente Jenkins",
+      "description": "Un pipeline qui a ralenti est presque toujours une file qui s'est allongée, pas un build devenu plus lourd. Le contrôleur n'a aucun exécuteur par choix : tout s'exécute sur des agents Docker plafonnés à 4, et c'est ce plafond que cette courbe révèle.",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 36 },
+      "targets": [
+        { "expr": "jenkins_queue_size_value", "legendFormat": "en attente" },
+        { "expr": "jenkins_executor_in_use_value", "legendFormat": "exécuteurs occupés" },
+        { "expr": "jenkins_executor_free_value", "legendFormat": "exécuteurs libres" }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "showPoints": "never" } }
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Erreurs de l'API en production",
+      "description": "Les lignes derrière les courbes. Avoir les métriques et les journaux dans le même outil est ce qui permet de passer d'un pic à sa cause sans changer d'onglet.",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 36 },
+      "datasource": { "type": "loki" },
+      "targets": [{ "expr": "{environment=\"theetiptop-prod\", level=~\"error|fatal\"}" }],
+      "options": { "showTime": true, "sortOrder": "Descending", "wrapLogMessage": true }
+    }
+  ]
+}
