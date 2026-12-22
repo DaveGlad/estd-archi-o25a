@@ -117,6 +117,26 @@ jenkins:
               attach:
                 user: "root"
             instanceCapStr: "4"
+            # JAMAIS DE PULL : l'image est construite ici et n'existe dans aucun registre.
+            #
+            # The default, PULL_LATEST, asks the daemon to pull before starting an agent.
+            # For `furious-ducks/jenkins-agent:1` that request goes to Docker Hub for
+            # something that was never pushed there, so it can only fail, and it fails in a
+            # way that reads as a permissions problem rather than a missing local image:
+            #
+            #   Status 404: pull access denied for furious-ducks/jenkins-agent,
+            #   repository does not exist or may require 'docker login'
+            #
+            # It stayed harmless for as long as the image survived on the host, because the
+            # plugin falls back to the local copy. The moment an unused-image prune removed
+            # it while no agent container was holding it, the fallback had nothing to fall
+            # back to: the plugin disabled the template, and three builds sat in the queue
+            # on 22 December with zero executors in use and zero free, shown as running.
+            #
+            # PULL_NEVER removes the pointless round trip and, more importantly, the failure
+            # mode. The image is kept by the `fd.keep` label on it and the matching
+            # exclusion in the nightly prune, see docker/Dockerfile.jenkins-agent.
+            pullStrategy: PULL_NEVER
             # Removed after each build. A reused agent carries the previous project's
             # node_modules, its environment and occasionally its secrets, and a build that
             # only passes on a dirty agent is the hardest kind of failure to reproduce.

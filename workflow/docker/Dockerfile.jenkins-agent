@@ -18,6 +18,22 @@
 
 FROM jenkins/agent:latest-jdk21
 
+# Ce qui protege cette image de l'elagage nocturne.
+#
+# `docker image prune -af --filter until=24h` runs at 05:49 every day and removes any image
+# no container is using. This one qualifies for most of the day: agents are created per
+# build and removed straight after, so between builds nothing holds it. It is built here
+# and pushed to no registry, so once pruned it cannot come back on its own, and the Docker
+# cloud answers "pull access denied ... may require 'docker login'" because it is asking
+# Docker Hub for something that was never there. Jenkins then disables the template, and
+# every job queues against a cloud that has silently stopped provisioning: on 22 December
+# three builds sat in the queue with zero executors in use and zero free, while the UI
+# still showed them as running.
+#
+# The cron now carries `--filter "label!=fd.keep=true"`, so this line is what keeps the
+# agent alive. The two have to change together.
+LABEL fd.keep="true"
+
 USER root
 
 RUN apt-get update \
