@@ -21,6 +21,15 @@
 
 FROM jenkins/jenkins:2.580.2-lts-jdk21
 
+# Protege de l'elagage nocturne, voir Dockerfile.jenkins-agent pour le detail.
+#
+# Built here and pushed to no registry: once an unused-image prune removes it, nothing can
+# bring it back, and the pipeline fails on `error: no such object: furious-ducks/jenkins:1` followed by a
+# pull attempt against Docker Hub. The nightly cron carries
+# `--filter "label!=fd.keep=true"`, so this line is what keeps it.
+LABEL fd.keep="true"
+
+
 USER root
 
 # The Docker CLI, so pipelines can build and push images. The daemon itself is the host's,
