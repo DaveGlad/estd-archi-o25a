@@ -188,13 +188,33 @@ if [[ -n "$jenkins_container" ]]; then
   log "jenkins: $(wc -c < "${STAGING}/jenkins-home.tar.gz") bytes"
 fi
 
-# The registry. Arguably redundant, every image can be rebuilt from a tag, but only if
-# Gitea and Jenkins are both back first. Keeping the images shortens an outage from hours
-# to minutes, and they compress to very little since the layers are already compressed.
-registry_container="$(container_named registry)"
-if [[ -n "$registry_container" ]]; then
-  docker run --rm --volumes-from "$registry_container" -v "${STAGING}:/out" alpine:3 \
-    tar czf /out/registry.tar.gz -C /var/lib/registry .
+# The registry, MONTHLY ONLY.
+#
+# Every image can be rebuilt from its tag, but only once Gitea and Jenkins are both back,
+# so a copy does shorten an outage from hours to minutes. That is worth a monthly archive.
+# It is not worth a daily one, and the sentence that used to stand here was simply wrong:
+# "they compress to very little since the layers are already compressed". Already-compressed
+# layers do not compress AGAIN, which is exactly why registry.tar.gz measured 5.7 GB of a
+# 7 GB archive on 21 December. The daily backup was three quarters rebuildable artefacts.
+#
+# The cost was not theoretical. Six retained copies at ~8 GB filled a 99 GB disk that also
+# carries 30 GB of Docker, the daily run needs its own size twice over while it writes, and
+# on 21 and 22 December it aborted twice on "no space left on device" and
+# "preallocate: file too big for remaining disk space". Dropping it here takes the daily
+# from ~8 GB to ~2.3 GB.
+#
+# What a daily backup is FOR is the data that changes daily and exists nowhere else: the
+# databases, the Gitea repositories, the Jenkins configuration, the WAL archive. None of
+# that is rebuildable. Container images are.
+if [[ "$KIND" == "monthly" ]]; then
+  registry_container="$(container_named registry)"
+  if [[ -n "$registry_container" ]]; then
+    docker run --rm --volumes-from "$registry_container" -v "${STAGING}:/out" alpine:3 \
+      tar czf /out/registry.tar.gz -C /var/lib/registry .
+    log "registry: $(wc -c < "${STAGING}/registry.tar.gz") bytes"
+  fi
+else
+  log "registry: skipped, kept in the monthly archive only"
 fi
 
 # Grafana dashboards and Prometheus alert rules: small, and tedious to rebuild from memory
