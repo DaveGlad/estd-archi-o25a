@@ -124,6 +124,18 @@ WORKDIR /app
 # nests the vulnerable copy under @prisma/config, so the top-level one simply sits beside it.
 # An override is the only thing that reaches a transitive exact pin. The same override is in
 # the workspace package.json, so the CLI used locally and in CI resolves the same version.
+#
+# `mysql2` is the second one, and it is the same story one package along. prisma itself
+# depends on it at an exact `3.24.4`, which carries CVE-2026-139877, a SQL injection under
+# the server's NO_BACKSLASH_ESCAPES mode, rated HIGH and fixed in 3.25.0. The site never
+# speaks MySQL, but the package ships inside this image either way and a scanner is right
+# not to care whether we call it.
+#
+# THE OVERRIDE HAS TO BE HERE, not only in the workspace package.json. That is the part
+# that cost a build: adding it there alone left develop #83 red on exactly the same finding,
+# because this stage installs from the manifest below with `--no-package-lock` and never
+# reads the workspace lockfile at all. Two independent dependency trees, two overrides. Any
+# future finding on a prisma dependency needs both.
 COPY <<'MANIFEST' /app/package.json
 {
   "name": "theetiptop-migrate",
@@ -134,7 +146,8 @@ COPY <<'MANIFEST' /app/package.json
     "dotenv": "18.0.10"
   },
   "overrides": {
-    "effect": "3.22.5"
+    "effect": "3.22.5",
+    "mysql2": "^3.25.0"
   }
 }
 MANIFEST
