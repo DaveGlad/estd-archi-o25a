@@ -116,7 +116,27 @@ jenkins:
             connector:
               attach:
                 user: "root"
-            instanceCapStr: "4"
+            # DEUX AGENTS, PAS QUATRE : c'est ce que la machine tient.
+            #
+            # The host has 2 cores and 7.8 GB, and it is not dedicated to building. It also
+            # carries the workflow stack, the registry, and all three deployed environments
+            # of the contest, which together idle around 3.5 GB. Each build runs `npm ci` on
+            # a workspace of this size, and that step alone peaks near 1.7 GB.
+            #
+            # Four of those at once does not fit, and the kernel says so rather than the
+            # scheduler. On 23 December at 16:30:34, with five branches relaunched together:
+            #
+            #   Out of memory: Killed process 1513118 (npm ci) anon-rss:1719304kB
+            #
+            # The agent container died with it, and the three builds that lost their agent
+            # finished ABORTED, not FAILURE. That distinction matters when reading the job
+            # list: an aborted build looks like somebody cancelled it, so the first instinct
+            # is to re-run rather than to look for an exhausted host.
+            #
+            # Two leaves room for the environments under a concurrent build, and a queue is
+            # a far cheaper failure than a killed one: the build waits instead of dying
+            # halfway with a trace that blames npm.
+            instanceCapStr: "2"
             # JAMAIS DE PULL : l'image est construite ici et n'existe dans aucun registre.
             #
             # The default, PULL_LATEST, asks the daemon to pull before starting an agent.
