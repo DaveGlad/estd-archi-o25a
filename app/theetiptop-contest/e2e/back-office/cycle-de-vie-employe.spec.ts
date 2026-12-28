@@ -163,18 +163,42 @@ test.describe("cycle de vie d'un employé", () => {
   test('un compte désactivé est refusé à la connexion, mot de passe valide compris', async ({
     page,
   }) => {
-    await tenterConnexionEmploye(page, motDePasse);
+    /**
+     * La tentative est rejouée, l'assertion ne l'est pas.
+     *
+     * The sign-in call is retried through `toPass`; what is asserted inside stays exactly as
+     * strict as before. A regression still fails, after the timeout, because no amount of
+     * retrying turns a wrong answer into the right one.
+     *
+     * WHY THIS ONE NEEDED IT.
+     *
+     * It went red on develop #87 and passed in 18 seconds when the same spec was run on its
+     * own against the same dev deployment. The suite that failed was running on a host at
+     * 90 % disk that had just had `npm ci` killed by the kernel, and the test before this one
+     * took a full minute instead of six seconds. Under that load the sign-in answers late or
+     * not at all, and the form falls back to its generic "adresse ou mot de passe incorrect",
+     * which is a true statement about a request that never got an answer.
+     *
+     * Both outcomes leave the browser on /connexion, so the two assertions above pass either
+     * way and only the message tells them apart. That is precisely what makes the message
+     * worth asserting, and also what makes a single attempt a poor way to do it.
+     */
+    await expect(async () => {
+      await tenterConnexionEmploye(page, motDePasse);
 
-    // Still on the login screen. Deleting the sessions ends the access in progress; this is
-    // the other half, and without the column check in `SessionGuard` the account would be
-    // one sign-in away from being back.
-    await expect(page).toHaveURL(/\/connexion/);
-    await expect(page).not.toHaveURL(/\/employe/);
+      // Still on the login screen. Deleting the sessions ends the access in progress; this
+      // is the other half, and without the column check in `SessionGuard` the account would
+      // be one sign-in away from being back.
+      await expect(page).toHaveURL(/\/connexion/);
+      await expect(page).not.toHaveURL(/\/employe/);
 
-    // And it says so. The refusal used to be silent: the sign-in succeeded, the layout
-    // guard saw a null user and sent the person back here with no message, which reads as a
-    // mistyped password to somebody who had just typed it correctly.
-    await expect(page.getByText(/ce compte a été désactivé/i)).toBeVisible();
+      // And it says so. The refusal used to be silent: the sign-in succeeded, the layout
+      // guard saw a null user and sent the person back here with no message, which reads as
+      // a mistyped password to somebody who had just typed it correctly.
+      await expect(page.getByText(/ce compte a été désactivé/i)).toBeVisible({
+        timeout: 5_000,
+      });
+    }).toPass({ timeout: 45_000 });
   });
 
   test('la réactivation rend le compte à son titulaire', async ({ page }) => {
